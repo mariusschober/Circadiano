@@ -1,7 +1,10 @@
 .gradle/
 .idea/
+.android-sdk
 .android-sdk/
+.android-user-home
 .android-user-home/
+.toolchains
 .toolchains/
 local.properties
 **/build/
