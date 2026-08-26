@@ -1,0 +1,12 @@
+.gradle/
+.idea/
+.android-sdk/
+.android-user-home/
+.toolchains/
+local.properties
+**/build/
+*.iml
+captures/
+design-qa/screenshots/
+.DS_Store
+**/.DS_Store

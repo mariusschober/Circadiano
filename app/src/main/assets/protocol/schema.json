@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Circadiano protocol rule pack",
+  "type": "object",
+  "required": ["packVersion", "status", "rules"],
+  "properties": {
+    "packVersion": { "type": "string" },
+    "status": { "type": "string" },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "trigger", "action", "exactTimingOrQuantity", "sources", "evidenceClass", "contraindications", "scientificStatus", "clinicalSafetyStatus", "legalStatus", "reviewer", "approvalDate", "publicEnabled"]
+      }
+    }
+  }
+}

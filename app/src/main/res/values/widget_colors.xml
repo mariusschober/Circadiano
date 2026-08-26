@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_background">#F7F1E4</color>
+    <color name="widget_clock">#26342D</color>
+    <color name="widget_muted">#6B756E</color>
+    <color name="widget_button_glow">#1426342D</color>
+</resources>

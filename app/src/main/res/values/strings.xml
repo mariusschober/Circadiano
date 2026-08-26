@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Circadiano</string>
+    <string name="notification_channel_events">Circadian events</string>
+    <string name="notification_channel_alarms">Circadian alarms</string>
+    <string name="widget_next_description">Next recommended action</string>
+    <string name="widget_uv_description">UV index forecast</string>
+    <string name="widget_rhythm_description">Today\'s rhythm rails</string>
+    <string name="widget_coast_description">Coast tide rail, sea and waves</string>
+    <string name="widget_signal_description">Open Add signal</string>
+    <string name="widget_primary_description">Time, temperature, next action and today\'s rhythms</string>
+</resources>
