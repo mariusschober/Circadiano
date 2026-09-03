@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.reconcileAlarms()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return
         lifecycleScope.launch {
             val loaded = viewModel.state.first { it.preferencesLoaded }

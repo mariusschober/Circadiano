@@ -1,14 +1,10 @@
 package com.circadiano.app.alarm
 
-import android.app.NotificationManager
-import android.media.Ringtone
-import android.media.RingtoneManager
-import android.net.Uri
-import android.os.Bundle
+import android.content.Context
+import android.content.Intent
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
+import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,34 +24,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.circadiano.app.R
 import com.circadiano.app.data.ThemePreference
 import com.circadiano.app.ui.theme.CircadianoTheme
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
+/** Full-screen controller only. [RingingService] exclusively owns sound and vibration. */
 class AlarmActivity : ComponentActivity() {
-    private var ringtone: Ringtone? = null
-    private var reminderId: String = "alarm"
-    private var label: String = "Circadian alarm"
-    private var sound: Boolean = true
-    private var vibrate: Boolean = true
-    private var soundUri: String? = null
+    private var occurrenceId by mutableStateOf("")
+    private var label by mutableStateOf("")
     private var handled by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        reminderId = intent.getStringExtra(AlarmReceiver.EXTRA_ID) ?: reminderId
-        label = intent.getStringExtra(AlarmReceiver.EXTRA_LABEL) ?: label
-        sound = intent.getBooleanExtra(AlarmReceiver.EXTRA_SOUND, true)
-        vibrate = intent.getBooleanExtra(AlarmReceiver.EXTRA_VIBRATE, true)
-        soundUri = intent.getStringExtra(AlarmReceiver.EXTRA_SOUND_URI)
-        // Ensure this alarm cannot fire again while the screen is open.
-        ReminderScheduler(this).cancel(reminderId)
-        startAlert()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
+            )
+        }
+        readIntent(intent)
         setContent {
             CircadianoTheme(ThemePreference.SYSTEM) {
                 Column(
@@ -63,91 +55,65 @@ class AlarmActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("CIRCADIANO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text(label, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 28.dp))
+                    Text(
+                        text = getString(R.string.app_name).uppercase(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = label.ifBlank { getString(R.string.alarm_notification_title) },
+                        style = MaterialTheme.typography.displaySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 28.dp),
+                    )
                     Button(
-                        onClick = { dismissAndReschedule(snooze = false) },
-                        enabled = !handled,
+                        onClick = { sendAction(snooze = false) },
+                        enabled = !handled && occurrenceId.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Dismiss") }
+                    ) { Text(getString(R.string.alarm_dismiss)) }
                     OutlinedButton(
-                        onClick = { dismissAndReschedule(snooze = true) },
-                        enabled = !handled,
+                        onClick = { sendAction(snooze = true) },
+                        enabled = !handled && occurrenceId.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    ) { Text("Snooze 10 minutes") }
+                    ) { Text(getString(R.string.alarm_snooze)) }
                 }
             }
         }
     }
 
-    override fun onDestroy() {
-        stopAlert()
-        super.onDestroy()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readIntent(intent)
     }
 
-    private fun dismissAndReschedule(snooze: Boolean) {
-        if (handled) return
+    private fun readIntent(intent: Intent) {
+        occurrenceId = intent.getStringExtra(EXTRA_OCCURRENCE_ID).orEmpty()
+        label = intent.getStringExtra(EXTRA_LABEL).orEmpty()
+        handled = false
+    }
+
+    private fun sendAction(snooze: Boolean) {
+        if (handled || occurrenceId.isBlank()) return
         handled = true
-        stopAlert()
-        val appContext = applicationContext
-        val id = reminderId
-        val lbl = label
-        val snd = sound
-        val vib = vibrate
-        val uri = soundUri
-        CoroutineScope(Dispatchers.IO).launch {
-            if (snooze) {
-                ReminderScheduler(appContext).scheduleSnooze(id, lbl, snd, vib, uri, 10)
-                // Still mark wake as fired today so the main wake cannot re-arm for this morning.
-                if (id == ReminderScheduler.WAKE_ALARM_ID || id.startsWith("snooze-${ReminderScheduler.WAKE_ALARM_ID}")) {
-                    ReminderRescheduler.markWakeFiredAndReschedule(appContext)
-                } else {
-                    ReminderRescheduler.rescheduleAll(appContext, afterDismissId = id)
-                }
-            } else {
-                ReminderScheduler(appContext).cancel(id)
-                ReminderScheduler(appContext).cancel("snooze-$id")
-                if (id == ReminderScheduler.WAKE_ALARM_ID || id.startsWith("snooze-")) {
-                    ReminderRescheduler.markWakeFiredAndReschedule(appContext)
-                } else {
-                    ReminderRescheduler.rescheduleAll(appContext, afterDismissId = id)
-                }
-            }
-        }
+        val command = if (snooze) snoozeIntent(this, occurrenceId) else dismissIntent(this, occurrenceId)
+        startForegroundService(command)
         finish()
     }
 
-    private fun startAlert() {
-        if (sound) {
-            val uri = soundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ringtone = RingtoneManager.getRingtone(this, uri).also {
-                if (Build.VERSION.SDK_INT >= 28) it.isLooping = true
-                it.play()
-            }
-        }
-        if (vibrate) runCatching {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                getSystemService(VibratorManager::class.java).defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Vibrator::class.java)
-            }
-            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 500, 350, 500), 0))
-        }
-    }
+    companion object {
+        private const val EXTRA_OCCURRENCE_ID = "occurrence_id"
+        private const val EXTRA_LABEL = "label"
 
-    private fun stopAlert() {
-        ringtone?.stop()
-        ringtone = null
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                getSystemService(VibratorManager::class.java).defaultVibrator.cancel()
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Vibrator::class.java).cancel()
-            }
+        fun intent(context: Context, occurrence: AlarmOccurrence) = Intent(context, AlarmActivity::class.java).apply {
+            action = "com.circadiano.app.action.PRESENT_ALARM"
+            data = AndroidAlarmScheduleGateway.occurrenceUri(occurrence.occurrenceId)
+            putExtra(EXTRA_OCCURRENCE_ID, occurrence.occurrenceId)
+            putExtra(EXTRA_LABEL, occurrence.label)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        getSystemService(NotificationManager::class.java).cancel(reminderId.hashCode())
+
+        private fun dismissIntent(context: Context, id: String) = RingingService.dismissIntent(context, id)
+        private fun snoozeIntent(context: Context, id: String) = RingingService.snoozeIntent(context, id)
     }
 }

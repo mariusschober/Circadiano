@@ -1,6 +1,7 @@
 package com.circadiano.app.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.TimePickerDialog
 import android.content.Intent
@@ -42,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,10 +51,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.circadiano.app.BuildConfig
+import com.circadiano.app.R
+import com.circadiano.app.alarm.AlarmActionRequired
+import com.circadiano.app.alarm.AlarmReadiness
 import com.circadiano.app.data.ThemePreference
 import com.circadiano.app.ui.CircadianoUiState
 import com.circadiano.app.ui.DisplayUnits
@@ -60,7 +67,9 @@ import com.circadiano.app.ui.theme.RhythmWindDown
 import com.circadiano.core.model.DeliveryType
 import com.circadiano.core.rhythm.SleepScheduleMode
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 
 private val SLEEP_CYCLES = listOf(1.5, 3.0, 4.5, 6.0, 7.5, 9.0)
@@ -78,6 +87,9 @@ fun SettingsScreen(
     onProtocol: (Boolean) -> Unit,
     onSleepSchedule: (SleepScheduleMode, Int, Int, Double) -> Unit = { _, _, _, _ -> },
     onWakeAlarm: (Boolean, String?) -> Unit = { _, _ -> },
+    onAlarmSnoozeMinutes: (Int) -> Unit = {},
+    onTestAlarm: () -> Unit = {},
+    onAlarmCapabilitiesChanged: () -> Unit = {},
     onApplyRecommendedSleep: () -> Unit = {},
     onDelete: () -> Unit,
 ) {
@@ -85,8 +97,16 @@ fun SettingsScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var showProtocolDisclaimer by remember { mutableStateOf(false) }
     var pendingProtocol by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var advancedExpanded by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        onAlarmCapabilitiesChanged()
+    }
+    var previewRingtone by remember { mutableStateOf<android.media.Ringtone?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { previewRingtone?.stop() }
+    }
     val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
         @Suppress("DEPRECATION")
         val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
         onWakeAlarm(state.preferences.wakeAlarmEnabled, uri?.toString())
@@ -143,7 +163,7 @@ fun SettingsScreen(
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Sleep duration", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Use +/−. 90-minute cycle lengths (1.5–9 h) show in bold green.",
+                        stringResource(R.string.alarm_sleep_planning_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -226,22 +246,120 @@ fun SettingsScreen(
 
                     Text("Wake alarm", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Full-screen alarm at the wake time on your sleep bar.",
+                        stringResource(R.string.alarm_health_explanation),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     ToggleRow("Enabled", "Uses your sleep schedule wake time", state.preferences.wakeAlarmEnabled) { enabled ->
-                        if (enabled) requestAlarmPermissions(context, permissionLauncher)
                         onWakeAlarm(enabled, state.preferences.wakeAlarmSoundUri)
+                        if (enabled) requestAlarmPermissions(context, permissionLauncher)
+                    }
+                    val alarmStatusLabel = when (state.alarmStatus.readiness) {
+                        AlarmReadiness.OFF -> stringResource(R.string.status_off)
+                        AlarmReadiness.READY -> stringResource(R.string.status_ready)
+                        AlarmReadiness.DEGRADED -> stringResource(R.string.status_approximate_delivery)
+                        AlarmReadiness.NEEDS_ATTENTION -> stringResource(R.string.status_needs_attention)
+                        AlarmReadiness.SCHEDULING_ERROR -> stringResource(R.string.status_scheduling_error)
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(R.string.alarm_health_title, alarmStatusLabel), style = MaterialTheme.typography.titleSmall)
+                            val zone = state.alarmStatus.scheduleZoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+                            val calculated = zone?.let { state.alarmStatus.calculatedNext?.atZone(it) }
+                            val armed = zone?.let { state.alarmStatus.armedOccurrence?.triggerAt?.atZone(it) }
+                            Text(
+                                stringResource(R.string.alarm_health_calculated, calculated?.format(alarmHealthFormat) ?: stringResource(R.string.status_unavailable)),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.alarm_health_armed,
+                                    armed?.format(alarmHealthFormat) ?: stringResource(R.string.status_not_armed),
+                                    zone?.let { stringResource(R.string.alarm_health_zone_suffix, it.id) }.orEmpty(),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            val lastScheduled = zone?.let { state.alarmStatus.lastSchedulingSuccess?.atZone(it)?.format(alarmHealthFormat) }
+                            val lastFired = zone?.let { state.alarmStatus.lastFiredOccurrence?.receivedAt?.atZone(it)?.format(alarmHealthFormat) }
+                            Text(
+                                stringResource(R.string.alarm_last_scheduled, lastScheduled ?: stringResource(R.string.status_unavailable)),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                stringResource(R.string.alarm_last_fired, lastFired ?: stringResource(R.string.status_unavailable)),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.alarm_active_ringing,
+                                    stringResource(if (state.alarmStatus.activeRinging == null) R.string.answer_no else R.string.answer_yes),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.alarm_health_delivery,
+                                    when (state.alarmStatus.armedOccurrence?.scheduleMode) {
+                                        com.circadiano.app.alarm.AlarmScheduleMode.EXACT -> stringResource(R.string.status_exact)
+                                        com.circadiano.app.alarm.AlarmScheduleMode.APPROXIMATE -> stringResource(R.string.status_approximate)
+                                        null -> stringResource(R.string.status_unavailable)
+                                    },
+                                    stringResource(if (state.alarmStatus.capabilities.notificationsGranted) R.string.capability_allowed else R.string.capability_blocked),
+                                    stringResource(if (state.alarmStatus.capabilities.fullScreenGranted) R.string.capability_allowed else R.string.capability_blocked),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            state.alarmStatus.lastSchedulingError?.let {
+                                Text(stringResource(R.string.alarm_last_error, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            if (state.alarmStatus.actionRequired != AlarmActionRequired.NONE) {
+                                val scheduleRetry = state.alarmStatus.actionRequired == AlarmActionRequired.ARM_OCCURRENCE ||
+                                    state.alarmStatus.actionRequired == AlarmActionRequired.FIX_SCHEDULING_ERROR
+                                Text(
+                                    stringResource(
+                                        when (state.alarmStatus.actionRequired) {
+                                            AlarmActionRequired.ENABLE_NOTIFICATIONS -> R.string.alarm_action_notifications
+                                            AlarmActionRequired.ALLOW_FULL_SCREEN -> R.string.alarm_action_full_screen
+                                            AlarmActionRequired.ALLOW_EXACT_ALARMS -> R.string.alarm_action_exact
+                                            AlarmActionRequired.ARM_OCCURRENCE -> R.string.alarm_action_not_armed
+                                            AlarmActionRequired.FIX_SCHEDULING_ERROR -> R.string.alarm_action_schedule_error
+                                            AlarmActionRequired.NONE -> R.string.alarm_health_explanation
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        when (state.alarmStatus.actionRequired) {
+                                            AlarmActionRequired.ARM_OCCURRENCE,
+                                            AlarmActionRequired.FIX_SCHEDULING_ERROR -> onAlarmCapabilitiesChanged()
+                                            else -> requestAlarmPermissions(context, permissionLauncher)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            if (scheduleRetry) R.string.alarm_retry_schedule else R.string.alarm_resolve_access,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
                     }
                     val soundName = state.preferences.wakeAlarmSoundUri?.let {
                         runCatching { RingtoneManager.getRingtone(context, Uri.parse(it))?.getTitle(context) }.getOrNull()
-                    } ?: "Default alarm sound"
+                    } ?: stringResource(R.string.alarm_default_sound)
+                    val soundPickerTitle = stringResource(R.string.alarm_sound_picker_title)
                     OutlinedButton(
                         onClick = {
                             val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                                 putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Wake alarm sound")
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, soundPickerTitle)
                                 putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                                 putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                                 state.preferences.wakeAlarmSoundUri?.let { putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
@@ -250,32 +368,51 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(soundName) }
-
-                    if (state.preferences.protocolOptIn) {
-                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp)) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Protocol sleep practice", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                                Text(
-                                    "Best practice in the timing pack: wake with local sunrise, sleep about 7.5 hours (five 90-minute cycles), and keep wind-down dark before bed. That yokes wake to the solar morning and keeps sleep in clean cycles.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                                OutlinedButton(onClick = onApplyRecommendedSleep, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Apply recommended schedule")
-                                }
+                    OutlinedButton(
+                        onClick = {
+                            if (previewRingtone?.isPlaying == true) {
+                                previewRingtone?.stop()
+                                previewRingtone = null
+                            } else {
+                                val uri = state.preferences.wakeAlarmSoundUri?.let(Uri::parse)
+                                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                                previewRingtone = RingtoneManager.getRingtone(context, uri)?.also { it.play() }
                             }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(if (previewRingtone?.isPlaying == true) R.string.alarm_stop_preview else R.string.alarm_preview_sound)) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.alarm_snooze_minutes, state.preferences.alarmSnoozeMinutes), modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onAlarmSnoozeMinutes((state.preferences.alarmSnoozeMinutes - 1).coerceAtLeast(1)) }) {
+                            Icon(Icons.Outlined.Remove, contentDescription = stringResource(R.string.alarm_shorter_snooze))
+                        }
+                        IconButton(onClick = { onAlarmSnoozeMinutes((state.preferences.alarmSnoozeMinutes + 1).coerceAtMost(60)) }) {
+                            Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.alarm_longer_snooze))
                         }
                     }
+                    OutlinedButton(onClick = onTestAlarm, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.alarm_test_in_seconds))
+                    }
+
                 }
             }
 
             SectionLabel("OPTIONAL GUIDANCE")
             Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(horizontal = 12.dp)) {
-                    ToggleRow("Show one recommended action", "Uses solar timing, forecast and signals", state.preferences.recommendedActionsEnabled, onRecommendations)
                     ToggleRow(
-                        title = "Kruse timing protocol",
-                        detail = "Optional timing cues from solar day and your signals",
-                        checked = state.preferences.protocolOptIn,
+                        stringResource(R.string.settings_recommendation_title),
+                        stringResource(R.string.settings_recommendation_detail),
+                        state.preferences.recommendedActionsEnabled,
+                        onChecked = onRecommendations,
+                    )
+                    ToggleRow(
+                        title = stringResource(R.string.protocol_title),
+                        detail = stringResource(
+                            if (state.protocolAvailable) R.string.protocol_detail else R.string.protocol_source_disabled,
+                        ),
+                        checked = state.preferences.protocolOptIn && state.protocolAvailable,
+                        enabled = state.protocolAvailable,
                         onChecked = { enabled ->
                             if (enabled && !state.preferences.protocolOptIn) {
                                 pendingProtocol = true
@@ -285,6 +422,65 @@ fun SettingsScreen(
                             }
                         },
                     )
+                }
+            }
+
+            SectionLabel(stringResource(R.string.advanced_about_title))
+            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        stringResource(R.string.advanced_about_summary),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedButton(
+                        onClick = { advancedExpanded = !advancedExpanded },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(if (advancedExpanded) R.string.advanced_hide else R.string.advanced_show))
+                    }
+                    if (advancedExpanded) {
+                        Text(
+                            stringResource(R.string.model_and_provider_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            stringResource(
+                                R.string.advanced_build_status,
+                                BuildConfig.VERSION_NAME,
+                                stringResource(if (canShowInternalProtocol) R.string.advanced_internal_flavor else R.string.advanced_public_flavor),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            if (state.protocolAvailable) {
+                                stringResource(R.string.protocol_source_ready, state.protocolRules.size)
+                            } else {
+                                stringResource(
+                                    R.string.protocol_source_diagnostic,
+                                    state.protocolDiagnostic ?: stringResource(R.string.protocol_source_no_rules),
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.protocolAvailable) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        )
+                        if (state.preferences.protocolOptIn && state.protocolAvailable) {
+                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp)) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        stringResource(R.string.protocol_sleep_practice_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(stringResource(R.string.protocol_sleep_practice_precise), style = MaterialTheme.typography.bodySmall)
+                                    OutlinedButton(onClick = onApplyRecommendedSleep, modifier = Modifier.fillMaxWidth()) {
+                                        Text(stringResource(R.string.protocol_apply_schedule))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -301,12 +497,6 @@ fun SettingsScreen(
                     }
                 }
             }
-            Text(
-                "UVA, UVB and D-effective times are modeled from solar elevation and forecast UV. Forecast and place data: Open-Meteo.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(12.dp),
-            )
         }
     }
 
@@ -339,10 +529,10 @@ fun SettingsScreen(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete personal data?") },
-            text = { Text("This removes signals, fasting state, reminders and saved location. Theme choice is retained.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            title = { Text(stringResource(R.string.delete_personal_data_title)) },
+            text = { Text(stringResource(R.string.delete_personal_data_contract)) },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text(stringResource(R.string.action_delete)) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
@@ -353,7 +543,13 @@ private fun ScheduleChip(label: String, selected: Boolean, modifier: Modifier = 
 }
 
 @Composable
-private fun ToggleRow(title: String, detail: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+private fun ToggleRow(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onChecked: (Boolean) -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -362,12 +558,12 @@ private fun ToggleRow(title: String, detail: String, checked: Boolean, onChecked
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
         }
-        Switch(checked = checked, onCheckedChange = onChecked)
+        Switch(checked = checked, onCheckedChange = onChecked, enabled = enabled)
     }
 }
 
 private fun formatSleepHours(hours: Double): String =
-    if (hours % 1.0 == 0.0) "${hours.toInt()} h" else String.format("%.1f h", hours)
+    if (hours % 1.0 == 0.0) "${hours.toInt()} h" else String.format(Locale.getDefault(), "%.1f h", hours)
 
 private fun formatWakeOffsetLabel(offsetMinutes: Int, anchor: String): String = when {
     offsetMinutes == 0 -> "At $anchor"
@@ -381,13 +577,22 @@ private fun requestAlarmPermissions(
 ) {
     if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
         permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        return
     }
     if (Build.VERSION.SDK_INT >= 31) {
         val manager = context.getSystemService(AlarmManager::class.java)
         if (!manager.canScheduleExactAlarms()) {
             context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+            return
+        }
+    }
+    if (Build.VERSION.SDK_INT >= 34) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        if (!manager.canUseFullScreenIntent()) {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))
         }
     }
 }
 
 private val settingsTimeFormat = DateTimeFormatter.ofPattern("HH:mm")
+private val alarmHealthFormat = DateTimeFormatter.ofPattern("EEE, d MMM yyyy · HH:mm")

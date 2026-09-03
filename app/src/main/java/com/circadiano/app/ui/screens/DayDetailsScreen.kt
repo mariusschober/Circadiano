@@ -24,7 +24,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.circadiano.app.R
 import com.circadiano.app.ui.CircadianoUiState
 import com.circadiano.app.ui.DisplayUnits
 import com.circadiano.core.model.TimeWindow
@@ -32,7 +34,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 @Composable
@@ -83,7 +84,7 @@ fun DayDetailsScreen(
                 DetailLine("UVB proxy", state.spectral.uvb.asText())
                 DetailLine("Vitamin D-effective UV", state.spectral.dEffective.asText())
                 Text(
-                    "UVA uses 10° apparent solar elevation; UVB 35°; D-effective UV 45° plus forecast UVI ≥ 3 when available. These are model outputs, not spectral measurements.",
+                    stringResource(R.string.spectral_model_definition),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
@@ -109,10 +110,16 @@ fun DayDetailsScreen(
                         DetailLine("Waves", marine.significantWaveHeightM?.let(DisplayUnits::waveHeight) ?: "—")
                         DetailLine("Tide trend", marine.seaLevelTrend.name.lowercase().replaceFirstChar(Char::uppercase))
                         marine.nextHigh?.let {
-                            DetailLine("Next high", "${it.at.format(timeFormat())} • ${String.format(Locale.getDefault(), "%.2f m", it.value)}")
+                            DetailLine(
+                                stringResource(R.string.coast_next_high),
+                                stringResource(R.string.coast_extremum_value, it.at.format(timeFormat()), it.value),
+                            )
                         }
                         marine.nextLow?.let {
-                            DetailLine("Next low", "${it.at.format(timeFormat())} • ${String.format(Locale.getDefault(), "%.2f m", it.value)}")
+                            DetailLine(
+                                stringResource(R.string.coast_next_low),
+                                stringResource(R.string.coast_extremum_value, it.at.format(timeFormat()), it.value),
+                            )
                         }
                     }
                 }

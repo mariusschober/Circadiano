@@ -14,7 +14,9 @@ class TodayScreenTest {
 
     @Test
     fun todayShowsTheCoreDayCompassWithoutInput() {
-        compose.onNodeWithText("LIGHT WINDOWS").assertIsDisplayed()
+        compose.onNodeWithText("NOW").assertIsDisplayed()
+        compose.onNodeWithText("TODAY").assertIsDisplayed()
+        compose.onNodeWithText("Light & environment details").assertIsDisplayed()
         compose.onNodeWithText("Eating").assertIsDisplayed()
         compose.onNodeWithText("Focus").assertIsDisplayed()
         compose.onNodeWithText("Workout").assertIsDisplayed()

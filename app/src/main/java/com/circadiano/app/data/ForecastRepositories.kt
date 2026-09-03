@@ -8,75 +8,167 @@ import com.circadiano.core.model.TideExtremum
 import com.circadiano.core.model.TideKind
 import com.circadiano.core.model.TimedValue
 import com.circadiano.core.model.WeatherSnapshot
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.round
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
-private const val CACHE_FRESH_MINUTES = 30L
+// Widgets redraw local time/model state every 30 minutes; provider refresh is deliberately slower.
+private const val WEATHER_CACHE_FRESH_MINUTES = 60L
+private const val AQI_CACHE_FRESH_MINUTES = 60L
 
-class WeatherRepository(private val cacheDao: CacheDao) {
-    suspend fun load(location: LocationSnapshot, force: Boolean = false): Result<WeatherSnapshot> = runCatching {
-        val roundedLat = round(location.latitude * 50.0) / 50.0
-        val roundedLon = round(location.longitude * 50.0) / 50.0
-        val key = "weather:$roundedLat,$roundedLon:${location.timeZoneId}"
-        val cached = cacheDao.get(key)
-        val fresh = cached != null && Duration.between(Instant.ofEpochMilli(cached.fetchedAtEpochMillis), Instant.now()).toMinutes() < CACHE_FRESH_MINUTES
-        val loadedAt: Instant
-        val payload = if (!force && fresh) {
-            loadedAt = Instant.ofEpochMilli(cached!!.fetchedAtEpochMillis)
-            cached.payload
-        } else {
-            val url = "${BuildConfig.WEATHER_BASE_URL}/v1/forecast?latitude=$roundedLat&longitude=$roundedLon" +
-                "&current=temperature_2m,weather_code,cloud_cover,precipitation_probability" +
-                "&hourly=uv_index,cloud_cover&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2"
-            loadedAt = Instant.now()
-            fetch(url).also { cacheDao.put(ForecastCacheEntity(key, it, loadedAt.toEpochMilli())) }
+fun interface ForecastHttpClient {
+    suspend fun get(url: String): String
+}
+
+class SafeForecastHttpClient : ForecastHttpClient {
+    override suspend fun get(url: String): String = withContext(Dispatchers.IO) {
+        val parsed = URL(url)
+        require(parsed.protocol == "https") { "Forecast transport must use HTTPS" }
+        val connection = parsed.openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 8_000
+            connection.readTimeout = 8_000
+            connection.requestMethod = "GET"
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "Circadiano/${BuildConfig.VERSION_NAME} (personal Android app)")
+            if (connection.responseCode !in 200..299) error("Provider returned ${connection.responseCode}")
+            val contentType = connection.contentType.orEmpty().lowercase()
+            require(contentType.startsWith("application/json") || contentType.contains("+json")) {
+                "Unexpected forecast content type"
+            }
+            val declared = connection.contentLengthLong
+            require(declared < 0 || declared <= MAX_RESPONSE_BYTES) { "Forecast response is too large" }
+            connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream(minOf(declared.coerceAtLeast(0L), 32_768L).toInt())
+                val buffer = ByteArray(8_192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    require(total <= MAX_RESPONSE_BYTES) { "Forecast response exceeded size limit" }
+                    output.write(buffer, 0, read)
+                }
+                output.toString(Charsets.UTF_8.name())
+            }
+        } finally {
+            connection.disconnect()
         }
-        val aqi = runCatching { fetchAirQuality(roundedLat, roundedLon) }.getOrNull()
-        parseWeather(payload, location.timeZoneId, loadedAt, aqi)
-    }.recoverCatching { error ->
+    }
+
+    companion object {
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+    }
+}
+
+class WeatherRepository(
+    private val cacheDao: CacheDao,
+    private val http: ForecastHttpClient = SafeForecastHttpClient(),
+    private val clock: () -> Instant = Instant::now,
+) {
+    private val loadMutex = Mutex()
+
+    suspend fun loadCached(location: LocationSnapshot): WeatherSnapshot? {
         val roundedLat = round(location.latitude * 50.0) / 50.0
         val roundedLon = round(location.longitude * 50.0) / 50.0
-        val cached = cacheDao.get("weather:$roundedLat,$roundedLon:${location.timeZoneId}") ?: throw error
-        val aqi = runCatching { fetchAirQuality(roundedLat, roundedLon) }.getOrNull()
-        parseWeather(cached.payload, location.timeZoneId, Instant.ofEpochMilli(cached.fetchedAtEpochMillis), aqi)
+        val cached = cacheDao.get(weatherKey(roundedLat, roundedLon, location.timeZoneId)) ?: return null
+        return parseWeather(
+            cached.payload,
+            location.timeZoneId,
+            Instant.ofEpochMilli(cached.fetchedAtEpochMillis),
+            readCachedAirQuality(roundedLat, roundedLon),
+        )
     }
 
-    private fun fetchAirQuality(lat: Double, lon: Double): Pair<Int, String>? {
-        val url = "${BuildConfig.AIR_QUALITY_BASE_URL}/v1/air-quality?latitude=$lat&longitude=$lon" +
-            "&current=european_aqi,us_aqi&timezone=auto"
-        val root = JSONObject(fetch(url))
-        val current = root.optJSONObject("current") ?: return null
+    suspend fun load(location: LocationSnapshot, force: Boolean = false): Result<WeatherSnapshot> = loadMutex.withLock { forecastResult {
+        val roundedLat = round(location.latitude * 50.0) / 50.0
+        val roundedLon = round(location.longitude * 50.0) / 50.0
+        val key = weatherKey(roundedLat, roundedLon, location.timeZoneId)
+        val cached = cacheDao.get(key)
+        val fresh = cached.isFresh(clock(), WEATHER_CACHE_FRESH_MINUTES)
+        if (!force && fresh && cached != null) {
+            val aqi = loadAirQuality(roundedLat, roundedLon, force = false)
+            return@forecastResult parseWeather(cached.payload, location.timeZoneId, Instant.ofEpochMilli(cached.fetchedAtEpochMillis), aqi)
+        }
+
+        val fetchedAt = clock()
+        val network = forecastResult {
+            coroutineScope {
+                val weather = async { http.get(weatherUrl(roundedLat, roundedLon)) }
+                val aqi = async { loadAirQuality(roundedLat, roundedLon, force) }
+                weather.await() to aqi.await()
+            }
+        }
+        network.fold(
+            onSuccess = { (payload, aqi) ->
+                cacheDao.put(ForecastCacheEntity(key, payload, fetchedAt.toEpochMilli()))
+                parseWeather(payload, location.timeZoneId, fetchedAt, aqi)
+            },
+            onFailure = { error ->
+                val fallback = cached ?: throw error
+                parseWeather(
+                    fallback.payload,
+                    location.timeZoneId,
+                    Instant.ofEpochMilli(fallback.fetchedAtEpochMillis),
+                    readCachedAirQuality(roundedLat, roundedLon),
+                )
+            },
+        )
+    } }
+
+    private suspend fun loadAirQuality(lat: Double, lon: Double, force: Boolean): AirQualityValue? {
+        val key = airQualityKey(lat, lon)
+        val cached = cacheDao.get(key)
+        if (!force && cached.isFresh(clock(), AQI_CACHE_FRESH_MINUTES) && cached != null) return parseAirQuality(cached)
+        return forecastResult {
+            val fetchedAt = clock()
+            val payload = http.get(airQualityUrl(lat, lon))
+            val entry = ForecastCacheEntity(key, payload, fetchedAt.toEpochMilli())
+            cacheDao.put(entry)
+            parseAirQuality(entry)
+        }.getOrElse { cached?.let(::parseAirQuality) }
+    }
+
+    private suspend fun readCachedAirQuality(lat: Double, lon: Double): AirQualityValue? =
+        cacheDao.get(airQualityKey(lat, lon))?.let(::parseAirQuality)
+
+    private fun parseAirQuality(entry: ForecastCacheEntity): AirQualityValue? {
+        val current = JSONObject(entry.payload).optJSONObject("current") ?: return null
         val european = current.nullableDouble("european_aqi")?.toInt()
-        if (european != null) return european to "EAQI"
-        val us = current.nullableDouble("us_aqi")?.toInt() ?: return null
-        return us to "US AQI"
+        val value = if (european != null) european to "EAQI" else {
+            val us = current.nullableDouble("us_aqi")?.toInt() ?: return null
+            us to "US AQI"
+        }
+        return AirQualityValue(value.first, value.second, Instant.ofEpochMilli(entry.fetchedAtEpochMillis))
     }
 
-    private fun parseWeather(
-        payload: String,
-        fallbackZone: String,
-        fetchedAt: Instant,
-        aqi: Pair<Int, String>?,
-    ): WeatherSnapshot {
+    private fun parseWeather(payload: String, fallbackZone: String, fetchedAt: Instant, aqi: AirQualityValue?): WeatherSnapshot {
         val root = JSONObject(payload)
         val zone = ZoneId.of(root.optString("timezone", fallbackZone))
         val current = root.optJSONObject("current")
         val daily = root.optJSONObject("daily")
         val hourly = root.optJSONObject("hourly")
-        val observedAt = current?.optString("time")?.takeIf { it.isNotBlank() }
-            ?.let { LocalDateTime.parse(it).atZone(zone).toInstant() } ?: Instant.now()
+        val observedAt = current?.optString("time")?.takeIf(String::isNotBlank)
+            ?.let { LocalDateTime.parse(it).atZone(zone).toInstant() } ?: clock()
         return WeatherSnapshot(
             observedAt = observedAt,
             fetchedAt = fetchedAt,
@@ -88,37 +180,65 @@ class WeatherRepository(private val cacheDao: CacheDao) {
             precipitationProbabilityPercent = current?.nullableInt("precipitation_probability"),
             hourlyCloudPercent = hourly.timedValues("time", "cloud_cover", zone),
             hourlyUvi = hourly.timedValues("time", "uv_index", zone),
-            airQualityIndex = aqi?.first,
-            airQualityScale = aqi?.second,
+            airQualityIndex = aqi?.value,
+            airQualityScale = aqi?.scale,
+            airQualityFetchedAt = aqi?.fetchedAt,
+            providerTimeZoneId = zone.id,
         )
     }
+
+    private fun weatherUrl(lat: Double, lon: Double) = "${BuildConfig.WEATHER_BASE_URL}/v1/forecast?latitude=$lat&longitude=$lon" +
+        "&current=temperature_2m,weather_code,cloud_cover,precipitation_probability" +
+        "&hourly=uv_index,cloud_cover&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2"
+
+    private fun airQualityUrl(lat: Double, lon: Double) = "${BuildConfig.AIR_QUALITY_BASE_URL}/v1/air-quality?latitude=$lat&longitude=$lon" +
+        "&current=european_aqi,us_aqi&timezone=auto"
+
+    private fun airQualityKey(lat: Double, lon: Double) = "air-quality:$lat,$lon"
+    private fun weatherKey(lat: Double, lon: Double, zoneId: String) = "weather:$lat,$lon:$zoneId"
 }
 
-class MarineRepository(private val cacheDao: CacheDao) {
-    suspend fun load(location: LocationSnapshot, force: Boolean = false): Result<MarineSnapshot> = runCatching {
+private data class AirQualityValue(val value: Int, val scale: String, val fetchedAt: Instant)
+
+class MarineRepository(
+    private val cacheDao: CacheDao,
+    private val http: ForecastHttpClient = SafeForecastHttpClient(),
+    private val clock: () -> Instant = Instant::now,
+) {
+    private val loadMutex = Mutex()
+
+    suspend fun loadCached(location: LocationSnapshot): MarineSnapshot? {
         val roundedLat = round(location.latitude * 50.0) / 50.0
         val roundedLon = round(location.longitude * 50.0) / 50.0
-        val key = "marine:$roundedLat,$roundedLon:${location.timeZoneId}"
-        val cached = cacheDao.get(key)
-        val fresh = cached != null && Duration.between(Instant.ofEpochMilli(cached.fetchedAtEpochMillis), Instant.now()).toMinutes() < CACHE_FRESH_MINUTES
-        val loadedAt: Instant
-        val payload = if (!force && fresh) {
-            loadedAt = Instant.ofEpochMilli(cached!!.fetchedAtEpochMillis)
-            cached.payload
-        } else {
-            val url = "${BuildConfig.MARINE_BASE_URL}/v1/marine?latitude=$roundedLat&longitude=$roundedLon" +
-                "&current=sea_surface_temperature,wave_height,wave_direction,wave_period,sea_level_height_msl" +
-                "&hourly=sea_level_height_msl&timezone=auto&forecast_days=2"
-            loadedAt = Instant.now()
-            fetch(url).also { cacheDao.put(ForecastCacheEntity(key, it, loadedAt.toEpochMilli())) }
-        }
-        parseMarine(payload, location, loadedAt)
-    }.recoverCatching { error ->
-        val roundedLat = round(location.latitude * 50.0) / 50.0
-        val roundedLon = round(location.longitude * 50.0) / 50.0
-        val cached = cacheDao.get("marine:$roundedLat,$roundedLon:${location.timeZoneId}") ?: throw error
-        parseMarine(cached.payload, location, Instant.ofEpochMilli(cached.fetchedAtEpochMillis))
+        val cached = cacheDao.get(marineKey(roundedLat, roundedLon, location.timeZoneId)) ?: return null
+        return parseMarine(cached.payload, location, Instant.ofEpochMilli(cached.fetchedAtEpochMillis))
     }
+
+    suspend fun load(location: LocationSnapshot, force: Boolean = false): Result<MarineSnapshot> = loadMutex.withLock { forecastResult {
+        val roundedLat = round(location.latitude * 50.0) / 50.0
+        val roundedLon = round(location.longitude * 50.0) / 50.0
+        val key = marineKey(roundedLat, roundedLon, location.timeZoneId)
+        val cached = cacheDao.get(key)
+        val fresh = cached.isFresh(clock(), WEATHER_CACHE_FRESH_MINUTES)
+        if (!force && fresh && cached != null) {
+            return@forecastResult parseMarine(cached.payload, location, Instant.ofEpochMilli(cached.fetchedAtEpochMillis))
+        }
+        forecastResult {
+            val loadedAt = clock()
+            val payload = http.get(marineUrl(roundedLat, roundedLon))
+            cacheDao.put(ForecastCacheEntity(key, payload, loadedAt.toEpochMilli()))
+            parseMarine(payload, location, loadedAt)
+        }.getOrElse { error ->
+            val fallback = cached ?: throw error
+            parseMarine(fallback.payload, location, Instant.ofEpochMilli(fallback.fetchedAtEpochMillis))
+        }
+    } }
+
+    private fun marineUrl(lat: Double, lon: Double) = "${BuildConfig.MARINE_BASE_URL}/v1/marine?latitude=$lat&longitude=$lon" +
+        "&current=sea_surface_temperature,wave_height,wave_direction,wave_period,sea_level_height_msl" +
+        "&hourly=sea_level_height_msl&timezone=auto&forecast_days=2"
+
+    private fun marineKey(lat: Double, lon: Double, zoneId: String) = "marine:$lat,$lon:$zoneId"
 
     private fun parseMarine(payload: String, location: LocationSnapshot, fetchedAt: Instant): MarineSnapshot {
         val root = JSONObject(payload)
@@ -127,10 +247,8 @@ class MarineRepository(private val cacheDao: CacheDao) {
         val zone = ZoneId.of(root.optString("timezone", location.timeZoneId))
         val current = root.optJSONObject("current")
         val allLevels = root.optJSONObject("hourly").timedValues("time", "sea_level_height_msl", zone)
-        val now = Instant.now()
-        val currentIndex = allLevels.indices.minByOrNull {
-            abs(Duration.between(allLevels[it].at.toInstant(), now).toMinutes())
-        }
+        val now = clock()
+        val currentIndex = allLevels.indices.minByOrNull { abs(Duration.between(allLevels[it].at.toInstant(), now).toMinutes()) }
         val next = currentIndex?.let { allLevels.getOrNull(it + 1) }
         val currentLevel = current?.nullableDouble("sea_level_height_msl") ?: currentIndex?.let { allLevels[it].value }
         val trend = when {
@@ -140,10 +258,8 @@ class MarineRepository(private val cacheDao: CacheDao) {
             else -> MarineTrend.STEADY
         }
         val extrema = detectTideExtrema(allLevels)
-        val futureHigh = extrema.filter { it.kind == TideKind.HIGH && it.at.toInstant().isAfter(now.minusSeconds(60)) }
-            .minByOrNull { it.at }
-        val futureLow = extrema.filter { it.kind == TideKind.LOW && it.at.toInstant().isAfter(now.minusSeconds(60)) }
-            .minByOrNull { it.at }
+        val futureHigh = extrema.filter { it.kind == TideKind.HIGH && it.at.toInstant().isAfter(now.minusSeconds(60)) }.minByOrNull { it.at }
+        val futureLow = extrema.filter { it.kind == TideKind.LOW && it.at.toInstant().isAfter(now.minusSeconds(60)) }.minByOrNull { it.at }
         return MarineSnapshot(
             fetchedAt = fetchedAt,
             modelLatitude = modelLat,
@@ -173,18 +289,18 @@ internal fun detectTideExtrema(seaLevels: List<TimedValue>): List<TideExtremum> 
     }.distinctBy { it.at to it.kind }
 }
 
-private fun fetch(url: String): String {
-    val connection = URL(url).openConnection() as HttpURLConnection
-    return try {
-        connection.connectTimeout = 8_000
-        connection.readTimeout = 8_000
-        connection.requestMethod = "GET"
-        connection.setRequestProperty("Accept", "application/json")
-        if (connection.responseCode !in 200..299) error("Provider returned ${connection.responseCode}")
-        connection.inputStream.bufferedReader().use { it.readText() }
-    } finally {
-        connection.disconnect()
-    }
+private fun ForecastCacheEntity?.isFresh(now: Instant, minutes: Long): Boolean {
+    if (this == null) return false
+    val age = Duration.between(Instant.ofEpochMilli(fetchedAtEpochMillis), now)
+    return !age.isNegative && age < Duration.ofMinutes(minutes)
+}
+
+private suspend fun <T> forecastResult(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancellation: CancellationException) {
+    throw cancellation
+} catch (error: Exception) {
+    Result.failure(error)
 }
 
 private fun JSONObject?.timedValues(timeKey: String, valueKey: String, zone: ZoneId): List<TimedValue> {

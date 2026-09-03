@@ -1,6 +1,7 @@
 package com.circadiano.app.data
 
 import android.content.Context
+import com.circadiano.app.BuildConfig
 import com.circadiano.core.model.ApprovalStatus
 import com.circadiano.core.model.EvidenceClass
 import com.circadiano.core.model.ProtocolRule
@@ -8,12 +9,17 @@ import java.time.LocalDate
 import org.json.JSONObject
 
 class ProtocolRepository(private val context: Context) {
-    fun loadKruseV1(): List<ProtocolRule> = runCatching {
+    @Volatile
+    var diagnostic: String? = null
+        private set
+
+    fun loadKruseV1(): List<ProtocolRule> = try {
         val payload = context.assets.open("protocol/kruse_v1.json").bufferedReader().use { it.readText() }
         val root = JSONObject(payload)
         val packVersion = root.getString("packVersion")
         val source = root.optString("sourceBundle", "Attached protocol briefing")
         val rules = root.getJSONArray("rules")
+        check(rules.length() > 0) { "Protocol source contains no rules" }
         (0 until rules.length()).map { index ->
             val value = rules.getJSONObject(index)
             ProtocolRule(
@@ -38,6 +44,15 @@ class ProtocolRepository(private val context: Context) {
                 approvalDate = value.optString("approvalDate").takeIf { it.isNotBlank() && it != "null" }?.let(LocalDate::parse),
                 publicEnabled = value.optBoolean("publicEnabled", false),
             )
+        }.also { diagnostic = null }
+    } catch (error: Exception) {
+        diagnostic = "Protocol source unavailable: ${error.message ?: error.javaClass.simpleName}"
+        if (BuildConfig.DEBUG || BuildConfig.ALLOW_UNREVIEWED_PROTOCOL) {
+            throw IllegalStateException(diagnostic, error)
         }
-    }.getOrDefault(emptyList())
+        emptyList()
+    }
 }
+
+internal fun protocolIsAvailable(ruleCount: Int, diagnostic: String?): Boolean =
+    ruleCount > 0 && diagnostic == null

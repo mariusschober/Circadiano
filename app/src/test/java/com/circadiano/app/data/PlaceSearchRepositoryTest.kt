@@ -1,0 +1,23 @@
+package com.circadiano.app.data
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlaceSearchRepositoryTest {
+    @Test
+    fun `place search uses bounded shared client and provider timezone`() = runBlocking {
+        var requestedUrl = ""
+        val repository = PlaceSearchRepository { url ->
+            requestedUrl = url
+            """{"results":[{"name":"São Paulo","admin1":"São Paulo","country":"Brazil","latitude":-23.55,"longitude":-46.63,"timezone":"America/Sao_Paulo"}]}"""
+        }
+
+        val result = repository.search("São Paulo").getOrThrow().single()
+
+        assertTrue("name=S%C3%A3o+Paulo" in requestedUrl)
+        assertEquals("America/Sao_Paulo", result.timeZoneId)
+        assertEquals("São Paulo, Brazil", result.displayName)
+    }
+}

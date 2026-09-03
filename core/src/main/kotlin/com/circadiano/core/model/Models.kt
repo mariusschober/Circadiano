@@ -51,7 +51,9 @@ data class WeatherSnapshot(
     val hourlyUvi: List<TimedValue>,
     val airQualityIndex: Int? = null,
     val airQualityScale: String? = null,
+    val airQualityFetchedAt: Instant? = null,
     val providerName: String = "Open-Meteo",
+    val providerTimeZoneId: String? = null,
 ) {
     val currentUvi: Double?
         get() = hourlyUvi.minByOrNull { kotlin.math.abs(Duration.between(it.at.toInstant(), observedAt).toMinutes()) }?.value
@@ -98,6 +100,7 @@ data class MarineSnapshot(
 }
 
 enum class SignalType {
+    UNKNOWN,
     SLEEP_DURATION,
     WAKE_TIME,
     FIRST_MEAL,

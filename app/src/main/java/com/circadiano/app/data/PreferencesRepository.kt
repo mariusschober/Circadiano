@@ -10,13 +10,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.circadiano.core.model.LocationSnapshot
 import com.circadiano.core.model.LocationSource
-import com.circadiano.core.model.DeliveryType
 import com.circadiano.core.model.RelativeReminder
-import com.circadiano.core.model.ReminderAnchor
 import com.circadiano.core.rhythm.SleepScheduleMode
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 
 private val Context.dataStore by preferencesDataStore(name = "circadiano_preferences")
 
@@ -32,6 +31,7 @@ data class AppPreferences(
     val lastMorningCheckInDate: String? = null,
     val wakeAlarmEnabled: Boolean = false,
     val wakeAlarmSoundUri: String? = null,
+    val alarmSnoozeMinutes: Int = 10,
     val preferredSleepHours: Double = 7.5,
     val sleepScheduleMode: SleepScheduleMode = SleepScheduleMode.WAKE_AT_SUNRISE,
     val sleepWakeOffsetMinutes: Int = 0,
@@ -40,6 +40,7 @@ data class AppPreferences(
     val lastWakeAlarmFireDate: String? = null,
     val savedLocation: LocationSnapshot? = null,
     val reminders: List<RelativeReminder> = emptyList(),
+    val reminderStorageDiagnostic: String? = null,
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -53,6 +54,7 @@ class PreferencesRepository(private val context: Context) {
         val morningCheckInDate = stringPreferencesKey("morning_check_in_date")
         val wakeAlarmEnabled = booleanPreferencesKey("wake_alarm_enabled")
         val wakeAlarmSound = stringPreferencesKey("wake_alarm_sound")
+        val alarmSnoozeMinutes = intPreferencesKey("alarm_snooze_minutes")
         val preferredSleepHours = doublePreferencesKey("preferred_sleep_hours")
         val sleepScheduleMode = stringPreferencesKey("sleep_schedule_mode")
         val sleepWakeOffset = intPreferencesKey("sleep_wake_offset")
@@ -67,6 +69,9 @@ class PreferencesRepository(private val context: Context) {
         val locationCaptured = longPreferencesKey("location_captured")
         val accuracy = doublePreferencesKey("location_accuracy")
         val reminders = stringPreferencesKey("relative_reminders")
+        val remindersJson = stringPreferencesKey("relative_reminders_json")
+        val remindersCorrupt = stringPreferencesKey("relative_reminders_corrupt")
+        val legacyAlarmCleanupDone = booleanPreferencesKey("legacy_alarm_cleanup_v2_done")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { values ->
@@ -94,6 +99,7 @@ class PreferencesRepository(private val context: Context) {
             lastMorningCheckInDate = values[Keys.morningCheckInDate],
             wakeAlarmEnabled = values[Keys.wakeAlarmEnabled] ?: false,
             wakeAlarmSoundUri = values[Keys.wakeAlarmSound],
+            alarmSnoozeMinutes = (values[Keys.alarmSnoozeMinutes] ?: 10).coerceIn(1, 60),
             preferredSleepHours = values[Keys.preferredSleepHours] ?: 7.5,
             sleepScheduleMode = values[Keys.sleepScheduleMode]?.let {
                 runCatching { SleepScheduleMode.valueOf(it) }.getOrNull()
@@ -103,7 +109,9 @@ class PreferencesRepository(private val context: Context) {
             firstMealOffsetMinutesAfterSunrise = values[Keys.firstMealOffset] ?: 120,
             lastWakeAlarmFireDate = values[Keys.lastWakeFireDate],
             savedLocation = location,
-            reminders = decodeReminders(values[Keys.reminders]),
+            reminders = values[Keys.remindersJson]?.let(ReminderCodec::decode)?.reminders
+                ?: ReminderCodec.decodeLegacy(values[Keys.reminders]).reminders,
+            reminderStorageDiagnostic = values[Keys.remindersCorrupt],
         )
     }
 
@@ -127,6 +135,10 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setWakeAlarm(enabled: Boolean, soundUri: String?) = context.dataStore.edit {
         it[Keys.wakeAlarmEnabled] = enabled
         if (soundUri.isNullOrBlank()) it.remove(Keys.wakeAlarmSound) else it[Keys.wakeAlarmSound] = soundUri
+    }
+
+    suspend fun setAlarmSnoozeMinutes(minutes: Int) = context.dataStore.edit {
+        it[Keys.alarmSnoozeMinutes] = minutes.coerceIn(1, 60)
     }
 
     suspend fun setPreferredSleepHours(hours: Double) = context.dataStore.edit {
@@ -172,7 +184,35 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun setReminders(values: List<RelativeReminder>) = context.dataStore.edit {
-        it[Keys.reminders] = encodeReminders(values)
+        it[Keys.remindersJson] = ReminderCodec.encode(values)
+        it.remove(Keys.reminders)
+        // Preserve any previously unreadable payload for diagnostics until the owner purges data.
+    }
+
+    suspend fun migrateReminderStorageIfNeeded() {
+        val current = context.dataStore.data.first()
+        val jsonPayload = current[Keys.remindersJson]
+        if (jsonPayload != null) {
+            val decoded = ReminderCodec.decode(jsonPayload)
+            if (!decoded.isClean) context.dataStore.edit { values ->
+                values[Keys.remindersCorrupt] = jsonPayload
+            }
+            return
+        }
+        val legacy = current[Keys.reminders] ?: return
+        val decoded = ReminderCodec.decodeLegacy(legacy)
+        context.dataStore.edit { values ->
+            values[Keys.remindersJson] = ReminderCodec.encode(decoded.reminders)
+            values.remove(Keys.reminders)
+            if (!decoded.isClean) values[Keys.remindersCorrupt] = legacy
+        }
+    }
+
+    suspend fun legacyAlarmCleanupDone(): Boolean =
+        context.dataStore.data.first()[Keys.legacyAlarmCleanupDone] ?: false
+
+    suspend fun markLegacyAlarmCleanupDone() = context.dataStore.edit {
+        it[Keys.legacyAlarmCleanupDone] = true
     }
 
     suspend fun clearPersonalPreferences() = context.dataStore.edit { values ->
@@ -181,37 +221,4 @@ class PreferencesRepository(private val context: Context) {
         if (theme != null) values[Keys.theme] = theme
     }
 
-    private fun encodeReminders(values: List<RelativeReminder>): String = values.joinToString("\n") { reminder ->
-        listOf(
-            reminder.id,
-            reminder.label.replace("|", " "),
-            reminder.anchor.name,
-            reminder.offsetMinutes,
-            reminder.customMinuteOfDay ?: "",
-            reminder.deliveryType.name,
-            reminder.enabled,
-            reminder.vibrate,
-            reminder.sound,
-            reminder.soundUri.orEmpty().replace("|", "%7C"),
-        ).joinToString("|")
-    }
-
-    private fun decodeReminders(raw: String?): List<RelativeReminder> = raw.orEmpty().lineSequence().mapNotNull { line ->
-        val parts = line.split('|')
-        if (parts.size < 9) return@mapNotNull null
-        runCatching {
-            RelativeReminder(
-                id = parts[0],
-                label = parts[1],
-                anchor = ReminderAnchor.valueOf(parts[2]),
-                offsetMinutes = parts[3].toInt(),
-                customMinuteOfDay = parts[4].toIntOrNull(),
-                deliveryType = DeliveryType.valueOf(parts[5]),
-                enabled = parts[6].toBooleanStrict(),
-                vibrate = parts[7].toBooleanStrict(),
-                sound = parts[8].toBooleanStrict(),
-                soundUri = parts.getOrNull(9)?.takeIf { it.isNotBlank() }?.replace("%7C", "|"),
-            )
-        }.getOrNull()
-    }.toList()
 }

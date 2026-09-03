@@ -9,10 +9,16 @@ import com.circadiano.app.R
 
 object NotificationChannels {
     const val EVENTS = "circadian_events_sound_vibrate"
-    const val ALARMS = "circadian_alarms_sound_vibrate"
+    const val RINGING = "circadian_ringing_service_v1"
 
-    fun channelFor(alarm: Boolean, sound: Boolean, vibrate: Boolean): String = buildString {
-        append(if (alarm) "circadian_alarms" else "circadian_events")
+    fun eventChannelFor(sound: Boolean, vibrate: Boolean): String = buildString {
+        append("circadian_events")
+        append(if (sound) "_sound" else "_silent")
+        append(if (vibrate) "_vibrate" else "_still")
+    }
+
+    fun alarmFallbackChannelFor(sound: Boolean, vibrate: Boolean): String = buildString {
+        append("circadian_alarm_fallback_v1")
         append(if (sound) "_sound" else "_silent")
         append(if (vibrate) "_vibrate" else "_still")
     }
@@ -20,29 +26,58 @@ object NotificationChannels {
     fun create(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val channels = buildList {
-            listOf(false, true).forEach { alarm ->
-                listOf(false, true).forEach { sound ->
-                    listOf(false, true).forEach { vibrate ->
-                        add(
-                            NotificationChannel(
-                                channelFor(alarm, sound, vibrate),
-                                if (alarm) context.getString(R.string.notification_channel_alarms) else context.getString(R.string.notification_channel_events),
-                                if (alarm) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT,
-                            ).apply {
-                                description = if (alarm) "User-created circadian alarms" else "Solar and circadian timing reminders"
-                                enableVibration(vibrate)
-                                if (sound) {
-                                    setSound(
-                                        RingtoneManager.getDefaultUri(if (alarm) RingtoneManager.TYPE_ALARM else RingtoneManager.TYPE_NOTIFICATION),
-                                        AudioAttributes.Builder().setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION).build(),
-                                    )
-                                } else {
-                                    setSound(null, null)
-                                }
-                                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-                            },
-                        )
-                    }
+            add(
+                NotificationChannel(
+                    RINGING,
+                    context.getString(R.string.notification_channel_ringing),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = context.getString(R.string.notification_channel_ringing_description)
+                    setSound(null, null)
+                    enableVibration(false)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                },
+            )
+            listOf(false, true).forEach { sound ->
+                listOf(false, true).forEach { vibrate ->
+                    add(
+                        NotificationChannel(
+                            eventChannelFor(sound, vibrate),
+                            context.getString(R.string.notification_channel_events),
+                            NotificationManager.IMPORTANCE_DEFAULT,
+                        ).apply {
+                            description = context.getString(R.string.notification_channel_events_description)
+                            enableVibration(vibrate)
+                            if (sound) {
+                                setSound(
+                                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build(),
+                                )
+                            } else {
+                                setSound(null, null)
+                            }
+                            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                        },
+                    )
+                    add(
+                        NotificationChannel(
+                            alarmFallbackChannelFor(sound, vibrate),
+                            context.getString(R.string.notification_channel_alarm_fallback),
+                            NotificationManager.IMPORTANCE_HIGH,
+                        ).apply {
+                            description = context.getString(R.string.notification_channel_alarm_fallback_description)
+                            enableVibration(vibrate)
+                            if (sound) {
+                                setSound(
+                                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build(),
+                                )
+                            } else {
+                                setSound(null, null)
+                            }
+                            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                        },
+                    )
                 }
             }
         }

@@ -7,8 +7,8 @@ Optional **Kruse timing protocol** (Settings) surfaces protocol recommendations 
 | ASTRO-001 | Solar events, elevation | Astronomical | Yes | Offline NOAA/Meeus-style |
 | LIGHT-001 | Outdoor morning light | General wellness | Yes | Core Next heuristic |
 | UV-001 | Forecast UVI | Public-health metric | Yes | Open-Meteo |
-| SPECTRAL-001/2/3 | Modeled UVA/UVB/D-effective | Product model | Yes | Elevation thresholds |
-| WINDOW-001 | Eating/focus/workout/wind-down | Product heuristic | Yes | Solar-anchored |
+| SPECTRAL-001/2/3 | Modeled UVA/UVB/Vitamin-D-effective availability | Product model | Yes | Deterministic geometric/elevation thresholds; not a forecast measurement or proof of individual response. Visible labels and reminder anchors use this same definition. |
+| WINDOW-001 | Eating/focus/workout/wind-down | Product heuristic | Yes | Solar-anchored; approximate planning windows rather than physiological precision. |
 | SIGNAL-001/002/003 | Feelings alter Next | Product heuristic | Yes | Once-daily morning check-in + chips |
 | KRUSE-001 | Eat within ~30 min of waking | Expert protocol | Opt-in pack | Protocol wording only |
 | KRUSE-002 | Protein-forward first meal 50–75 g | Expert protocol | Opt-in pack | Protocol wording only |
@@ -18,3 +18,5 @@ Optional **Kruse timing protocol** (Settings) surfaces protocol recommendations 
 | KRUSE-006 | Dawn outdoor session 1–3 min | Expert protocol | Opt-in pack | Pack-only; not core default |
 
 Product-owner protocol mode 2026-08-04. Not a substitute for professional care.
+
+Forecast UVI and AQI are environmental provider data shown separately from deterministic spectral reminder anchors. Protocol source content is loaded only from the repository asset, remains opt-in, and may not be fabricated or silently treated as an empty successful pack.

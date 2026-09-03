@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,9 +65,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +78,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.circadiano.app.ui.CircadianoUiState
+import com.circadiano.app.alarm.AlarmReadiness
 import com.circadiano.app.ui.DisplayUnits
 import com.circadiano.app.R
 import com.circadiano.app.ui.theme.Ink
@@ -145,9 +151,16 @@ fun TodayScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                WeatherStrip(state, onRefresh)
                 NextActionCard(state, onDayDetails)
-                SpectralBlock(state)
+                Text(
+                    stringResource(R.string.today_section),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 5.dp, start = 2.dp),
+                )
                 RhythmBlock(state, onDayDetails)
+                SpectralBlock(state)
                 HomeEatingCard(state, onFasting)
                 if (state.coastAvailable) CoastStrip(state, onCoast)
                 HomeFastingCard(state, onFasting, onFastingStarted)
@@ -235,20 +248,20 @@ private fun SolarHero(state: CircadianoUiState, onLocation: () -> Unit, onRefres
     Box(
         Modifier
             .fillMaxWidth()
-            .height(210.dp)
+            .heightIn(min = 210.dp)
             .background(if (dark) Color(0xFF2D2115) else Color(0xFFE7C78A)),
     ) {
         if (showImage) {
             Image(
                 painter = painterResource(R.drawable.circadiano_canary_sunrise),
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
             )
         }
         Box(
             Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     if (dark) {
                         Brush.verticalGradient(
@@ -269,7 +282,7 @@ private fun SolarHero(state: CircadianoUiState, onLocation: () -> Unit, onRefres
                     },
                 ),
         )
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 14.dp)) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = heroText, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
@@ -290,7 +303,12 @@ private fun SolarHero(state: CircadianoUiState, onLocation: () -> Unit, onRefres
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                state.now.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())),
+                stringResource(R.string.now_section),
+                style = MaterialTheme.typography.labelLarge,
+                color = heroText.copy(alpha = 0.78f),
+            )
+            Text(
+                state.now.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(LocalConfiguration.current.locales[0])),
                 style = MaterialTheme.typography.labelMedium,
                 color = heroText.copy(alpha = 0.78f),
                 maxLines = 1,
@@ -329,7 +347,7 @@ private fun SolarHero(state: CircadianoUiState, onLocation: () -> Unit, onRefres
                 Spacer(Modifier.height(4.dp))
                 AqiChip(aqi = aqi, scale = state.weather.airQualityScale, heroText = heroText)
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(8.dp))
             SolarRail(state)
             Spacer(Modifier.height(7.dp))
         }
@@ -366,6 +384,11 @@ private fun SolarRail(state: CircadianoUiState) {
     val start = events.first().second
     val end = events.last().second
     val total = Duration.between(start, end).toMinutes().coerceAtLeast(1)
+    val labelEvents = if (LocalDensity.current.fontScale > 1.5f) {
+        listOf(events.first(), events[events.size / 2], events.last()).distinctBy { it.second }
+    } else {
+        events
+    }
     Column(Modifier.fillMaxWidth().semantics { contentDescription = "Solar timeline" }) {
         Canvas(Modifier.fillMaxWidth().height(24.dp)) {
             val y = size.height * 0.50f
@@ -380,10 +403,10 @@ private fun SolarRail(state: CircadianoUiState) {
             drawCircle(railColor, radius = 2.dp.toPx(), center = Offset(x, y))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            events.forEach { (label, time) ->
+            labelEvents.forEach { (label, time) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(label, color = labelColor.copy(alpha = 0.76f), fontSize = 8.sp, lineHeight = 9.sp)
-                    Text(time.format(clockFormat), color = labelColor, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(label, color = labelColor.copy(alpha = 0.76f), fontSize = 11.sp, lineHeight = 13.sp)
+                    Text(time.format(clockFormat), color = labelColor, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -403,31 +426,40 @@ private fun WeatherStrip(state: CircadianoUiState, onRefresh: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
         shape = RoundedCornerShape(13.dp),
-        modifier = Modifier.fillMaxWidth().height(38.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.fillMaxSize().padding(start = 11.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.CloudQueue, contentDescription = null, modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(7.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 9.dp, bottom = 9.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.CloudQueue, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(9.dp))
             if (state.weather != null) {
-                Text(
-                    weatherLine(state),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        weatherLine(state),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val weatherAge = Duration.between(state.weather.fetchedAt, Instant.now()).toMinutes().coerceAtLeast(0)
+                    val aqiAge = state.weather.airQualityFetchedAt?.let { Duration.between(it, Instant.now()).toMinutes().coerceAtLeast(0) }
+                    Text(
+                        stringResource(R.string.weather_provider_age, state.weather.providerName, weatherAge) +
+                            (aqiAge?.let { stringResource(R.string.weather_aqi_age, it) } ?: ""),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             } else {
                 Text(
-                    if (state.weatherLoading) "Loading minimal forecast…" else "Forecast unavailable • solar timing still works",
+                    stringResource(if (state.weatherLoading) R.string.weather_loading else R.string.weather_unavailable_solar_works),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
             }
-            IconButton(onClick = onRefresh, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
                 if (state.refreshing) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Outlined.Refresh, contentDescription = "Refresh forecast", modifier = Modifier.size(17.dp))
+                else Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.weather_refresh), modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -435,31 +467,50 @@ private fun WeatherStrip(state: CircadianoUiState, onRefresh: () -> Unit) {
 
 @Composable
 private fun SpectralBlock(state: CircadianoUiState) {
+    var expanded by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("LIGHT WINDOWS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                Text("MODELED", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-            }
-            Spacer(Modifier.height(7.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                SpectralCell(
-                    label = "UV INDEX",
-                    main = state.weather?.currentUvi?.let { oneDecimal(it) } ?: "—",
-                    detail = state.weather?.peakUvi?.let {
-                        "${if (state.weather.isStale) "cached · " else ""}peak ${oneDecimal(it.value)} · ${it.at.format(clockFormat)}"
-                    } ?: "forecast offline",
-                    color = Violet,
-                    modifier = Modifier.weight(1f),
+            Row(
+                Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.light_details), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.light_details_summary), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Icon(
+                    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = stringResource(if (expanded) R.string.light_details_collapse else R.string.light_details_expand),
+                    tint = MaterialTheme.colorScheme.tertiary,
                 )
-                SpectralCell("UVA", windowStart(state.spectral.uva), windowEnd(state.spectral.uva), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                SpectralCell("UVB", windowStart(state.spectral.uvb), windowEnd(state.spectral.uvb), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
-                SpectralCell("VIT D UV", windowStart(state.spectral.dEffective), windowEnd(state.spectral.dEffective), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+            }
+            if (expanded) {
+                Spacer(Modifier.height(7.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SpectralCell(
+                        label = stringResource(R.string.uv_index_label),
+                        main = state.weather?.currentUvi?.let { oneDecimal(it) } ?: "—",
+                        detail = state.weather?.peakUvi?.let {
+                            stringResource(
+                                if (state.weather.isStale) R.string.uv_peak_cached else R.string.uv_peak,
+                                oneDecimal(it.value),
+                                it.at.format(clockFormat),
+                            )
+                        } ?: stringResource(R.string.forecast_offline),
+                        color = Violet,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SpectralCell(stringResource(R.string.anchor_uva), windowStart(state.spectral.uva), windowEnd(state.spectral.uva), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SpectralCell(stringResource(R.string.anchor_uvb), windowStart(state.spectral.uvb), windowEnd(state.spectral.uvb), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                    SpectralCell(stringResource(R.string.vitamin_d_uv_label), windowStart(state.spectral.dEffective), windowEnd(state.spectral.dEffective), MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
+                }
             }
         }
     }
@@ -527,7 +578,7 @@ private fun CoastStrip(state: CircadianoUiState, onCoast: () -> Unit) {
 @Composable
 private fun fastingStatusTag(state: CircadianoUiState): String? {
     val started = state.preferences.fastingStartedAt ?: return null
-    var tick by remember(started) { mutableStateOf(System.currentTimeMillis()) }
+    var tick by remember(started) { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(started) {
         while (true) {
             tick = System.currentTimeMillis()
@@ -596,7 +647,7 @@ private fun RhythmRow(label: String, windows: List<TimeWindow>, color: Color, no
                     )
                 }
             }
-            if (tag != null) Text(tag, style = MaterialTheme.typography.labelSmall, color = color, lineHeight = 10.sp)
+            if (tag != null) Text(tag, style = MaterialTheme.typography.labelSmall, color = color, lineHeight = 13.sp)
         }
     }
 }
@@ -622,7 +673,7 @@ private fun NextActionCard(state: CircadianoUiState, onDayDetails: () -> Unit) {
     val summary = state.recommendation?.summaryReason
         ?: "Projected from today's local solar timing. Open Day details for the full breakdown."
     val event = state.nextWindowEvent
-    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(event?.at) {
         while (event != null) {
             tick = System.currentTimeMillis()
@@ -655,14 +706,14 @@ private fun NextActionCard(state: CircadianoUiState, onDayDetails: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(48.dp)) {
                     Icon(
                         if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                         contentDescription = if (expanded) "Collapse why" else "Expand why",
                         tint = MaterialTheme.colorScheme.tertiary,
                     )
                 }
-                IconButton(onClick = onDayDetails, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDayDetails, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                         contentDescription = "Day details",
@@ -708,7 +759,7 @@ private fun NextActionCard(state: CircadianoUiState, onDayDetails: () -> Unit) {
 @Composable
 private fun NextWindowCountdown(state: CircadianoUiState) {
     val event = state.nextWindowEvent ?: return
-    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(event.at) {
         while (true) {
             tick = System.currentTimeMillis()
@@ -746,16 +797,17 @@ private fun WakeAlarmCard(
     onWakeAlarm: (Boolean, String?) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.preferences.wakeAlarmEnabled, state.windows.sleep.end) {
         while (true) {
             tick = System.currentTimeMillis()
             kotlinx.coroutines.delay(1_000)
         }
     }
-    val enabled = state.preferences.wakeAlarmEnabled
-    // Matches ReminderTimeResolver.nextWake: today's wake if still in the future, else tomorrow's.
-    val nextWake = state.nextWakeAt ?: state.windows.sleep.end.plusDays(1)
+    val enabled = state.alarmStatus.userEnabled
+    val nextWake = state.alarmStatus.armedOccurrence?.let { armed ->
+        runCatching { armed.triggerAt.atZone(java.time.ZoneId.of(armed.scheduleZoneId)) }.getOrNull()
+    } ?: state.nextWakeAt ?: state.windows.sleep.end.plusDays(1)
     val remaining = Duration.between(Instant.ofEpochMilli(tick).atZone(state.now.zone), nextWake).coerceAtLeast(Duration.ZERO)
     val untilText = when {
         !enabled -> nextWake.format(clockFormat)
@@ -778,11 +830,22 @@ private fun WakeAlarmCard(
             ) {
                 Text("WAKE ALARM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    if (enabled) "On" else "Off",
+                    when (state.alarmStatus.readiness) {
+                        AlarmReadiness.OFF -> stringResource(R.string.status_off)
+                        AlarmReadiness.READY -> stringResource(R.string.status_ready)
+                        AlarmReadiness.DEGRADED -> stringResource(R.string.status_approximate)
+                        AlarmReadiness.NEEDS_ATTENTION -> stringResource(R.string.status_needs_attention)
+                        AlarmReadiness.SCHEDULING_ERROR -> stringResource(R.string.status_scheduling_error)
+                    },
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    untilText,
+                    stringResource(
+                        R.string.wake_status_detail,
+                        untilText,
+                        nextWake.format(DateTimeFormatter.ofPattern("EEE d MMM")),
+                        nextWake.zone.id,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -852,7 +915,7 @@ private fun HomeFastingCard(
     onOpenFasting: () -> Unit,
     onFastingStarted: (Instant?) -> Unit,
 ) {
-    var tick by remember { mutableStateOf(System.currentTimeMillis()) }
+    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.preferences.fastingStartedAt) {
         while (true) {
             tick = System.currentTimeMillis()
@@ -915,7 +978,7 @@ private fun formatHms(value: Duration): String {
 private fun minuteFraction(time: ZonedDateTime): Float = ((time.hour * 60 + time.minute) / 1440f).coerceIn(0f, 1f)
 private fun windowStart(window: TimeWindow?) = window?.start?.format(clockFormat) ?: "—"
 private fun windowEnd(window: TimeWindow?) = window?.end?.format(clockFormat)?.let { "until $it" } ?: "not today"
-private fun oneDecimal(value: Double) = String.format(Locale.getDefault(), "%.1f", value)
+private fun oneDecimal(value: Double) = String.format(Locale.ROOT, "%.1f", value)
 private fun locationStatus(state: CircadianoUiState) = when (state.location.source) {
     com.circadiano.core.model.LocationSource.TIMEZONE_ESTIMATE -> "Estimated region"
     com.circadiano.core.model.LocationSource.DEVICE_APPROXIMATE -> "Approximate location"

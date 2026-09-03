@@ -1,27 +1,41 @@
-# Play release gate
+# Optional future publication checklist
 
-The current artifact is a functional MVP for local/internal testing. It is not yet a Play-signed public release.
+Circadiano is currently hardened for the owner’s personal daily use. This is not a Google Play, F-Droid, Zapstore, or commercial-launch workstream, and none of the items below block private source-built use.
 
-## Required before public submission
+## Owner and distribution decisions
 
-- [ ] Obtain the appropriate Open-Meteo commercial licence.
-- [ ] Deploy the stateless Worker proxy and replace the production forecast base URL; keep provider credentials out of the APK.
-- [ ] Add publisher legal identity, contact, jurisdiction, and hosted privacy-policy URL.
-- [ ] Complete Google Play Health Apps declaration and Data Safety form using the verified data boundary.
-- [ ] Record the general-wellness/medical disclaimer in the store listing.
-- [ ] Confirm store listing describes the optional Kruse timing pack (user-enabled, one-time dialog on enable). Product-owner enabled public pack rules are opt-in only—not silent defaults.
-- [ ] Review exact-alarm and full-screen-intent declarations against the current Play policy and the app's user-created alarm use case.
-- [ ] Create and protect a production upload key; generate an Android App Bundle signed through the release process.
-- [ ] Run closed-track validation on a lower-end physical device and a current flagship.
-- [ ] Confirm accessibility at 200% text scaling, TalkBack traversal, long location names, and both light/dark system themes on physical hardware.
+- [ ] Choose the application’s own licence. This repository deliberately does not choose one.
+- [ ] Confirm authorship/reuse rights for the Canary sunrise image and owner-supplied protocol wording/references.
+- [ ] Decide whether the protocol pack should be distributed publicly; keep it opt-in and subject to its approval fields.
+- [ ] Establish and protect an owner-controlled production signing/upload identity. Do not replace the identity of an installed app.
+- [ ] Put future distributable artifacts on tagged GitHub Releases rather than treating ambiguous binaries in the source tree as current.
 
-## Already enforced in code
+## Provider and policy review at the time of publication
 
-- Public/internal product flavors and public filtering of unapproved protocol rules.
-- Approximate foreground location only; zero-input fallback remains usable.
-- On-device 30-day optional-signal retention and instant deletion.
-- No account, advertising, behavioral analytics, cloud sync, or background location.
-- Health-adjacent data excluded from backup and device transfer.
-- Rounded coordinates for forecast and marine requests.
-- Exact-alarm denial falls back to a normal reminder.
-- Solar/rhythm alarms re-anchor after reboot, app replacement, time/date/time-zone change, location change, and each firing.
+- [ ] Re-evaluate Open-Meteo’s then-current terms for the intended distribution and traffic. Direct access is retained for current personal use; this pass did not deploy a proxy or assume that one is automatically required.
+- [ ] Add publisher legal identity, contact, jurisdiction, and a hosted final privacy-policy URL.
+- [ ] Complete only the store declarations that actually apply at that time, including data safety, general-wellness wording, exact alarms, and full-screen intent.
+- [ ] Review target-SDK behavior and current Android/store policy close to submission rather than relying on this dated checklist.
+- [ ] Generate and review an updated dependency inventory, SBOM, vulnerability scan, third-party notices, and asset provenance.
+
+## Hardware release validation
+
+- [ ] Before any owner-device install, enumerate installed Circadiano packages, inspect the installed APK, and compare installed/proposed certificate SHA-256 values.
+- [ ] Run alarm receipt, lock-screen/full-screen denial, notification actions, process kill, reboot, Doze/battery saver, invalid custom URI, and 20-minute timeout cases on dedicated test installs.
+- [ ] Execute destructive purge tests only on an emulator or dedicated test application ID.
+- [ ] Validate API 26, 31, 33, 34, and 36; 360×800 and a modern tall phone; 200% font scale; long place names; TalkBack; touch targets; contrast; landscape; offline/provider failure; and polar day/night.
+- [ ] Measure release cold start, alarm/service behavior, widget allocation/render duration, idle wakeups, and memory on representative hardware.
+
+## Enforced in the current source
+
+- Public/internal flavor separation and existing application IDs.
+- minSdk 26 and target/compile SDK 36.
+- Approximate foreground location only; no Google Play Services dependency.
+- No account, backend, analytics, advertising, cloud sync, or background precise location.
+- Physical 30-day signal retention and a complete personal-data purge coordinator.
+- Structured, persisted reminder definitions and alarm occurrence ledger.
+- Immediate parent recurrence, idempotent delivery, service-owned ringing, bounded timeout, structured snooze, truthful degraded scheduling, and recovery reconciliation.
+- Widget work conditioned on installed providers; lazy marine loading and independently cached AQI.
+- Health-adjacent data and derived widget/export artifacts excluded from backup.
+
+The detailed current verification boundary is in `docs/masterful-hardening-report.md`. A checked box must mean evidence exists; code presence alone is not a test result.

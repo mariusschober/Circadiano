@@ -9,9 +9,17 @@ import com.circadiano.app.data.AppPreferences
 import com.circadiano.app.data.BackgroundRefresh
 import com.circadiano.app.data.ThemePreference
 import com.circadiano.app.data.PlaceResult
+import com.circadiano.app.data.protocolIsAvailable
 import com.circadiano.app.alarm.ReminderRescheduler
+import com.circadiano.app.alarm.AlarmStatus
+import com.circadiano.app.alarm.AlarmOccurrence
+import com.circadiano.app.alarm.AlarmStatusReader
+import com.circadiano.app.alarm.AlarmOperationLock
+import com.circadiano.app.alarm.AndroidAlarmScheduleGateway
+import com.circadiano.app.alarm.AppClock
+import com.circadiano.app.alarm.ReminderOccurrencePlanner
+import com.circadiano.app.widget.WidgetRefreshCoordinator
 import com.circadiano.core.location.TimezoneFallback
-import com.circadiano.app.widget.CircadianoWidgetUpdater
 import com.circadiano.core.model.CircadianWindows
 import com.circadiano.core.model.LocationSnapshot
 import com.circadiano.core.model.MarineSnapshot
@@ -38,16 +46,22 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class CircadianoUiState(
@@ -67,6 +81,7 @@ data class CircadianoUiState(
     val preferences: AppPreferences = AppPreferences(),
     val refreshing: Boolean = false,
     val protocolRules: List<ProtocolRule> = emptyList(),
+    val protocolDiagnostic: String? = null,
     val packSummary: PackDaySummary = PackDaySummary(enabled = false),
     val placeResults: List<PlaceResult> = emptyList(),
     val placeSearchLoading: Boolean = false,
@@ -77,7 +92,12 @@ data class CircadianoUiState(
     val openRouteRequest: String? = null,
     val nextWakeAt: ZonedDateTime? = null,
     val nextTransitionAt: ZonedDateTime? = null,
+    val alarmStatus: AlarmStatus = AlarmStatus.DISABLED,
+    val reminderOccurrences: Map<String, AlarmOccurrence> = emptyMap(),
 ) {
+    val protocolAvailable: Boolean
+        get() = protocolIsAvailable(protocolRules.size, protocolDiagnostic)
+
     val needsMorningCheckIn: Boolean
         get() {
             if (!preferencesLoaded) return false
@@ -144,6 +164,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
     private var forecastJob: Job? = null
+    private var marineJob: Job? = null
+    private var widgetRefreshJob: Job? = null
+    private var placeSearchJob: Job? = null
+    private var purgeInProgress = false
+    private val recomputeGate = SerializedRecompute()
+    private val alarmClock = AppClock(Instant::now)
+    private val alarmStatusReader = AlarmStatusReader(
+        occurrences = app.container.occurrences,
+        scheduler = AndroidAlarmScheduleGateway(application),
+        planner = ReminderOccurrencePlanner(alarmClock),
+        wakeLabel = application.getString(com.circadiano.app.R.string.alarm_wake_label),
+    )
 
     private val fallbackLocation = TimezoneFallback.current()
     private val initialNow = ZonedDateTime.now(ZoneId.of(fallbackLocation.timeZoneId))
@@ -163,56 +195,96 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             app.container.preferences.preferences.collectLatest {
                 preferences = it
+                if (purgeInProgress) return@collectLatest
                 BackgroundRefresh.update(getApplication(), true)
+                ReminderRescheduler.rescheduleAll(getApplication())
                 recompute(locationOverride = it.savedLocation ?: fallbackLocation)
                 _state.value = _state.value.copy(preferencesLoaded = true)
+                requestWidgetRefresh()
             }
         }
         viewModelScope.launch {
             app.container.signals.recent.collectLatest {
+                val previousFirstMeal = signals.lastOrNull { signal -> signal.type == SignalType.FIRST_MEAL }?.recordedAt
                 signals = it
+                if (purgeInProgress) return@collectLatest
+                val currentFirstMeal = it.lastOrNull { signal -> signal.type == SignalType.FIRST_MEAL }?.recordedAt
+                if (previousFirstMeal != currentFirstMeal) ReminderRescheduler.rescheduleAll(getApplication())
                 recompute()
+                requestWidgetRefresh()
             }
         }
         viewModelScope.launch {
             while (true) {
-                recompute()
-                val next = _state.value.nextTransitionAt
-                val seconds = next?.let { Duration.between(_state.value.now, it).toSeconds().coerceIn(30L, 300L) } ?: 300L
-                delay(seconds * 1000)
+                delay(60_000L)
+                if (purgeInProgress) continue
+                val current = _state.value
+                val now = ZonedDateTime.now(current.now.zone)
+                if (now.toLocalDate() != current.now.toLocalDate() || current.nextTransitionAt?.let { !now.isBefore(it) } == true) {
+                    recompute()
+                } else {
+                    _state.update { it.copy(now = now) }
+                }
             }
         }
     }
 
     fun refreshForecast(force: Boolean = true) {
         val location = _state.value.location
-        forecastJob?.cancel()
+        val requestedLocation = location.identityKey()
+        if (forecastJob?.isActive == true) return
         forecastJob = viewModelScope.launch {
-            _state.value = _state.value.copy(refreshing = true, weatherLoading = weather == null, marineLoading = marine == null)
-            val (weatherResult, marineResult) = withContext(Dispatchers.IO) {
-                coroutineScope {
-                    val weatherDeferred = async { app.container.weather.load(location, force) }
-                    val marineDeferred = async { app.container.marine.load(location, force) }
-                    weatherDeferred.await() to marineDeferred.await()
+            _state.value = _state.value.copy(refreshing = true, weatherLoading = weather == null)
+            val weatherResult = withContext(Dispatchers.IO) { app.container.weather.load(location, force) }
+            if (_state.value.location.identityKey() != requestedLocation) return@launch
+            weatherResult.onSuccess { snapshot ->
+                weather = snapshot
+                val providerZone = snapshot.providerTimeZoneId
+                if (location.source == com.circadiano.core.model.LocationSource.DEVICE_APPROXIMATE &&
+                    !providerZone.isNullOrBlank() && providerZone != location.timeZoneId
+                ) {
+                    app.container.preferences.setLocation(location.copy(timeZoneId = providerZone))
                 }
             }
-            weatherResult.onSuccess { weather = it }
-            marineResult.onSuccess { marine = it }
             val forecastFailed = weatherResult.isFailure && weather == null
             _state.value = _state.value.copy(
                 refreshing = false,
                 weatherLoading = false,
-                marineLoading = false,
                 weatherError = if (forecastFailed) "Forecast unavailable" else null,
             )
             recompute()
+            requestWidgetRefresh()
+        }
+    }
+
+    fun refreshMarine(force: Boolean = false) {
+        val location = _state.value.location
+        val requestedLocation = location.identityKey()
+        if (marineJob?.isActive == true) return
+        marineJob = viewModelScope.launch {
+            _state.value = _state.value.copy(marineLoading = marine == null)
+            val result = withContext(Dispatchers.IO) { app.container.marine.load(location, force) }
+            if (_state.value.location.identityKey() != requestedLocation) return@launch
+            result.onSuccess { marine = it }
+            _state.value = _state.value.copy(marineLoading = false)
+            recompute()
+            requestWidgetRefresh()
         }
     }
 
     fun updateLocation(location: LocationSnapshot) {
+        val resolved = reconcileApproximateLocation(preferences.savedLocation, location)
+        if (resolved == preferences.savedLocation) return
+        // A response for the previous coordinates must never be applied to the new location.
+        forecastJob?.cancel()
+        marineJob?.cancel()
+        forecastJob = null
+        marineJob = null
+        weather = null
+        marine = null
+        lastForecastLocation = null
         viewModelScope.launch {
-            app.container.preferences.setLocation(location)
-            lastForecastLocation = null
+            app.container.preferences.setLocation(resolved)
             ReminderRescheduler.rescheduleAll(getApplication())
         }
     }
@@ -240,6 +312,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setWakeAlarm(enabled: Boolean, soundUri: String?) = viewModelScope.launch {
         app.container.preferences.setWakeAlarm(enabled, soundUri)
         ReminderRescheduler.rescheduleAll(getApplication())
+        recompute()
+    }
+
+    fun setAlarmSnoozeMinutes(minutes: Int) = viewModelScope.launch {
+        app.container.preferences.setAlarmSnoozeMinutes(minutes)
+    }
+
+    fun reconcileAlarms() = viewModelScope.launch {
+        ReminderRescheduler.rescheduleAll(getApplication())
+        recompute()
+    }
+
+    fun testAlarm() = viewModelScope.launch {
+        AlarmOperationLock.run {
+            com.circadiano.app.alarm.AlarmCoordinator.create(getApplication()).scheduleTestAlarm(
+                getApplication<Application>().getString(com.circadiano.app.R.string.alarm_test_label),
+            )
+        }
+        recompute()
     }
 
     fun setPreferredSleepHours(hours: Double) = viewModelScope.launch {
@@ -269,9 +360,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun searchPlaces(query: String) {
         if (query.isBlank()) return
-        viewModelScope.launch {
+        placeSearchJob?.cancel()
+        placeSearchJob = viewModelScope.launch {
             _state.value = _state.value.copy(placeSearchLoading = true, placeSearchError = null)
             val result = withContext(Dispatchers.IO) { app.container.places.search(query) }
+            currentCoroutineContext().ensureActive()
             _state.value = _state.value.copy(
                 placeSearchLoading = false,
                 placeResults = result.getOrDefault(emptyList()),
@@ -309,9 +402,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) {
                 app.container.signals.add(type, numeric, text, at)
             }
-            // Allow Room Flow to deliver before UI reads Next.
-            delay(150)
-            recompute()
+            // Room's observed result drives recomputation; no timing guess or fixed sleep.
         }
     }
 
@@ -354,24 +445,48 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deletePersonalData() {
         viewModelScope.launch {
-            preferences.reminders.forEach { com.circadiano.app.alarm.ReminderScheduler(getApplication()).cancel(it.id) }
-            app.container.signals.deleteAll()
-            app.container.preferences.clearPersonalPreferences()
-            BackgroundRefresh.update(getApplication(), false)
+            purgeInProgress = true
+            try {
+                forecastJob?.cancelAndJoin()
+                marineJob?.cancelAndJoin()
+                widgetRefreshJob?.cancelAndJoin()
+                placeSearchJob?.cancelAndJoin()
+                val result = com.circadiano.app.data.PurgeCoordinator(getApplication()).purge()
+                check(result.satisfied) { "Personal-data purge postcondition failed: $result" }
+                weather = null
+                marine = null
+                signals = emptyList()
+                preferences = app.container.preferences.preferences.first()
+                // Do not immediately refill the caches or widget snapshot the owner just deleted.
+                lastForecastLocation = fallbackLocation.identityKey()
+                recompute(locationOverride = fallbackLocation)
+                _state.update {
+                    it.copy(placeResults = emptyList(), placeSearchLoading = false, placeSearchError = null)
+                }
+            } finally {
+                purgeInProgress = false
+            }
         }
     }
 
-    private fun recompute(locationOverride: LocationSnapshot? = null) {
-        viewModelScope.launch {
+    private suspend fun recompute(locationOverride: LocationSnapshot? = null) = recomputeGate.run {
+            val preferenceSnapshot = preferences
+            val signalSnapshot = signals
+            val weatherSnapshot = weather
+            val marineSnapshot = marine
             val built = buildCircadianoState(
                 container = app.container,
-                preferences = preferences,
-                signals = signals,
-                weather = weather,
-                marine = marine,
+                preferences = preferenceSnapshot,
+                signals = signalSnapshot,
+                weather = weatherSnapshot,
+                marine = marineSnapshot,
                 protocolRules = protocolRules,
                 locationOverride = locationOverride ?: _state.value.location,
             )
+            val alarmStatus = alarmStatusReader.read(preferenceSnapshot)
+            val reminderOccurrences = app.container.occurrences.armed()
+                .filter { it.definitionId != com.circadiano.app.alarm.ReminderScheduler.WAKE_ALARM_ID }
+                .associateBy { it.definitionId }
             _state.value = _state.value.copy(
                 now = built.now,
                 location = built.location,
@@ -385,16 +500,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 nextWindowEvent = built.nextWindowEvent,
                 preferences = built.preferences,
                 protocolRules = built.protocolRules,
+                protocolDiagnostic = built.protocolDiagnostic,
                 packSummary = built.packSummary,
                 nextWakeAt = built.nextWakeAt,
                 nextTransitionAt = built.nextTransitionAt,
+                alarmStatus = alarmStatus,
+                reminderOccurrences = reminderOccurrences,
             )
-            CircadianoWidgetUpdater.updateAll(getApplication(), _state.value)
-            val locationKey = "${_state.value.location.latitude},${_state.value.location.longitude}"
+            val locationKey = _state.value.location.identityKey()
             if (lastForecastLocation != locationKey) {
                 lastForecastLocation = locationKey
                 refreshForecast(force = false)
             }
+    }
+
+    private fun requestWidgetRefresh() {
+        if (purgeInProgress || widgetRefreshJob?.isActive == true) return
+        widgetRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+            WidgetRefreshCoordinator(getApplication()).refresh(forceNetwork = false, allowNetwork = false)
         }
     }
 }
+
+/** Serializes model rebuilds so an older calculation can never commit after a newer request. */
+internal class SerializedRecompute {
+    private val mutex = Mutex()
+
+    suspend fun run(block: suspend () -> Unit) = mutex.withLock { block() }
+}
+
+/** Keeps a provider-reconciled zone when Android returns the identical approximate fix again. */
+internal fun reconcileApproximateLocation(previous: LocationSnapshot?, incoming: LocationSnapshot): LocationSnapshot {
+    if (previous?.source != com.circadiano.core.model.LocationSource.DEVICE_APPROXIMATE ||
+        incoming.source != com.circadiano.core.model.LocationSource.DEVICE_APPROXIMATE
+    ) return incoming
+    val sameFix = abs(previous.latitude - incoming.latitude) < 0.00001 &&
+        abs(previous.longitude - incoming.longitude) < 0.00001
+    return if (sameFix) previous else incoming
+}
+
+private fun LocationSnapshot.identityKey(): String = "$latitude,$longitude,$timeZoneId"

@@ -5,6 +5,8 @@ import com.circadiano.core.model.RelativeReminder
 import com.circadiano.core.model.ReminderAnchor
 import com.circadiano.core.model.SolarSnapshot
 import com.circadiano.core.model.SpectralWindows
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -13,23 +15,46 @@ object ReminderTimeResolver {
     /**
      * The next future wake time for the sleep schedule.
      *
-     * [planFor] computes the planned windows for a given calendar date. Today's wake is used only
-     * when it is at least 45 seconds in the future; otherwise (or when [forceNextDay] is set,
-     * e.g. right after dismissing today's wake) the next calendar day's wake is returned.
+     * [planFor] computes the planned windows for a plan date. A fixed-bedtime plan can start on
+     * that date and end on the following date, so the next wake is not necessarily produced by
+     * the plan whose date equals [now]'s local date. Adjacent plans are therefore considered and
+     * the earliest wake at least [minimumFuture] ahead is returned.
      */
     fun nextWake(
         now: ZonedDateTime,
         planFor: (LocalDate) -> CircadianWindows,
-        forceNextDay: Boolean = false,
-    ): ZonedDateTime {
-        var date = now.toLocalDate()
-        if (forceNextDay) date = date.plusDays(1)
-        var fire = planFor(date).sleep.end
-        if (!forceNextDay && !fire.isAfter(now.plusSeconds(45))) {
-            date = date.plusDays(1)
-            fire = planFor(date).sleep.end
-        }
-        return fire
+        minimumFuture: Duration = Duration.ofSeconds(45),
+        afterOccurrence: Instant? = null,
+    ): ZonedDateTime = nextDailyOccurrence(now, minimumFuture, afterOccurrence) { date ->
+        planFor(date).sleep.end
+    }
+
+    /**
+     * Resolves a daily value without assuming its plan date and occurrence date are identical.
+     * The extra future day is a defensive bound for unusual zone transitions and plan functions.
+     */
+    fun nextDailyOccurrence(
+        now: ZonedDateTime,
+        minimumFuture: Duration = Duration.ofSeconds(45),
+        afterOccurrence: Instant? = null,
+        occurrenceFor: (LocalDate) -> ZonedDateTime?,
+    ): ZonedDateTime = findNextDailyOccurrence(now, minimumFuture, afterOccurrence, occurrenceFor)
+        ?: error("No future occurrence resolved within adjacent plan dates")
+
+    /** Nullable form for anchors which legitimately do not exist during polar day/night. */
+    fun findNextDailyOccurrence(
+        now: ZonedDateTime,
+        minimumFuture: Duration = Duration.ofSeconds(45),
+        afterOccurrence: Instant? = null,
+        occurrenceFor: (LocalDate) -> ZonedDateTime?,
+    ): ZonedDateTime? {
+        val threshold = now.toInstant().plus(minimumFuture)
+        val base = now.toLocalDate()
+        return (-1L..2L)
+            .mapNotNull { offset -> occurrenceFor(base.plusDays(offset)) }
+            .filter { candidate -> candidate.toInstant().isAfter(threshold) }
+            .filter { candidate -> afterOccurrence == null || candidate.toInstant().isAfter(afterOccurrence) }
+            .minByOrNull { candidate -> candidate.toInstant() }
     }
     fun resolve(
         reminder: RelativeReminder,

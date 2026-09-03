@@ -3,12 +3,12 @@ package com.circadiano.app.ui
 import com.circadiano.app.AppContainer
 import com.circadiano.app.BuildConfig
 import com.circadiano.app.data.AppPreferences
+import com.circadiano.app.data.protocolIsAvailable
 import com.circadiano.core.location.TimezoneFallback
 import com.circadiano.core.model.LocationSnapshot
 import com.circadiano.core.model.MarineSnapshot
 import com.circadiano.core.model.ProtocolRule
 import com.circadiano.core.model.SignalType
-import com.circadiano.core.model.TimeWindow
 import com.circadiano.core.model.UserSignal
 import com.circadiano.core.model.WeatherSnapshot
 import com.circadiano.core.recommendation.RecommendationEngine
@@ -47,8 +47,9 @@ suspend fun buildCircadianoState(
     val planner = CircadianPlanner(calculator)
     val recommendations = RecommendationEngine()
     val solar = calculator.calculate(now.toLocalDate(), location, now.toInstant())
-    val baseSpectral = planner.spectralWindows(solar, location)
-    val spectral = baseSpectral.copy(dEffective = intersectWithForecastUvi(baseSpectral.dEffective, weather, 3.0))
+    // Named spectral windows are deterministic geometric model outputs everywhere: UI, widgets,
+    // and reminder anchors. Forecast UV is shown as context, never used to silently move an anchor.
+    val spectral = planner.spectralWindows(solar, location)
     val firstMeal = signals.lastOrNull {
         it.type == SignalType.FIRST_MEAL && it.recordedAt.atZone(zone).toLocalDate() == now.toLocalDate()
     }?.recordedAt?.atZone(zone)
@@ -64,7 +65,10 @@ suspend fun buildCircadianoState(
         fixedBedMinuteOfDay = preferences.fixedBedMinuteOfDay,
         firstMealOffsetMinutesAfterSunrise = preferences.firstMealOffsetMinutesAfterSunrise,
     )
-    val activeProtocolRules = if (preferences.protocolOptIn) {
+    val protocolDiagnostic = container.protocols.diagnostic
+    val effectiveProtocolEnabled = preferences.protocolOptIn &&
+        protocolIsAvailable(protocolRules.size, protocolDiagnostic)
+    val activeProtocolRules = if (effectiveProtocolEnabled) {
         recommendations.activeProtocolRules(protocolRules, now, solar, windows, signals)
     } else {
         emptyList()
@@ -75,7 +79,7 @@ suspend fun buildCircadianoState(
         null
     }
     val packSummary = recommendations.packSummary(
-        enabled = preferences.protocolOptIn,
+        enabled = effectiveProtocolEnabled,
         rules = protocolRules,
         now = now,
         solar = solar,
@@ -118,40 +122,9 @@ suspend fun buildCircadianoState(
         nextWindowEvent = nextWindow,
         preferences = preferences,
         protocolRules = protocolRules,
+        protocolDiagnostic = protocolDiagnostic,
         packSummary = packSummary,
         nextWakeAt = nextWakeAt,
         nextTransitionAt = nextTransitionAt,
     )
-}
-
-private fun intersectWithForecastUvi(base: TimeWindow?, forecast: WeatherSnapshot?, minimum: Double): TimeWindow? {
-    if (base == null || forecast == null || forecast.isStale || forecast.hourlyUvi.isEmpty()) return base
-    val values = forecast.hourlyUvi
-        .filter { it.at.toLocalDate() == base.start.toLocalDate() }
-        .sortedBy { it.at }
-    if (values.isEmpty()) return base
-    if (values.none { it.value >= minimum }) return null
-    val startCandidate = values.zipWithNext().firstOrNull { (before, after) ->
-        before.value < minimum && after.value >= minimum
-    }?.let { (before, after) -> interpolateThreshold(before, after, minimum) }
-        ?: values.first { it.value >= minimum }.at
-    val endCandidate = values.zipWithNext().lastOrNull { (before, after) ->
-        before.value >= minimum && after.value < minimum
-    }?.let { (before, after) -> interpolateThreshold(before, after, minimum) }
-        ?: values.last { it.value >= minimum }.at.plusHours(1)
-    val start = maxOf(base.start, startCandidate)
-    val end = minOf(base.end, endCandidate)
-    return if (start.isBefore(end)) base.copy(start = start, end = end) else null
-}
-
-private fun interpolateThreshold(
-    before: com.circadiano.core.model.TimedValue,
-    after: com.circadiano.core.model.TimedValue,
-    threshold: Double,
-): ZonedDateTime {
-    val difference = after.value - before.value
-    if (difference == 0.0) return after.at
-    val fraction = ((threshold - before.value) / difference).coerceIn(0.0, 1.0)
-    val seconds = java.time.Duration.between(before.at, after.at).seconds
-    return before.at.plusSeconds((seconds * fraction).toLong()).withSecond(0).withNano(0)
 }

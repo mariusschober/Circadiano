@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.circadiano.app.R
 import com.circadiano.app.ui.DisplayUnits
 import com.circadiano.core.model.MarineSnapshot
 import com.circadiano.core.model.MarineTrend
@@ -29,6 +31,7 @@ import com.circadiano.core.model.TideKind
 import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val TideHighBlue = Color(0xFF5C79AA)
@@ -79,7 +82,7 @@ fun CoastPanelBody(
                 CoastMetric(
                     label = "WAVES",
                     value = marine.significantWaveHeightM?.let { DisplayUnits.waveHeight(it) } ?: "—",
-                    detail = marine.wavePeriodSeconds?.let { String.format("%.0f s", it) } ?: "",
+                    detail = marine.wavePeriodSeconds?.let { String.format(Locale.getDefault(), "%.0f s", it) } ?: "",
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -110,7 +113,7 @@ private fun CompactCoastMetrics(marine: MarineSnapshot, now: ZonedDateTime) {
         CoastMetric(
             label = "WAVES",
             value = marine.significantWaveHeightM?.let { DisplayUnits.waveHeight(it) } ?: "—",
-            detail = marine.wavePeriodSeconds?.let { String.format("%.0f s", it) } ?: "",
+            detail = marine.wavePeriodSeconds?.let { String.format(Locale.getDefault(), "%.0f s", it) } ?: "",
             modifier = Modifier.weight(1f),
         )
         CoastMetric(
@@ -187,15 +190,15 @@ fun CoastDayRail(
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Dawn", fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.anchor_dawn), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 marks.sortedBy { it.at }.take(4).forEach { mark ->
                     val color = if (mark.kind == TideKind.HIGH) TideHighBlue else TideLowRed
                     val prefix = if (mark.kind == TideKind.HIGH) "H" else "L"
-                    Text("$prefix ${mark.at.format(clockFormat)}", fontSize = 8.sp, color = color, fontWeight = FontWeight.SemiBold)
+                    Text("$prefix ${mark.at.format(clockFormat)}", fontSize = 11.sp, color = color, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Text("Dusk", fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.anchor_dusk), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

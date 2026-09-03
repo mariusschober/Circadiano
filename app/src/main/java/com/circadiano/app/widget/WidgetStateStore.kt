@@ -1,13 +1,15 @@
 package com.circadiano.app.widget
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.circadiano.app.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -31,41 +33,30 @@ object WidgetStateStore {
     private val coastDarkPath = stringPreferencesKey("coast_dark_path")
     private val primaryDarkPath = stringPreferencesKey("primary_dark_path")
     private val timeZone = stringPreferencesKey("time_zone")
-    private val updatedAt = longPreferencesKey("updated_at")
+    private val renderedAt = longPreferencesKey("rendered_at")
+    private val dataFetchedAt = longPreferencesKey("data_fetched_at")
 
     suspend fun read(context: Context): WidgetSnapshot {
-        val values = withTimeoutOrNull(4000) {
-            withContext(Dispatchers.IO) { context.widgetStore.data.first() }
-        } ?: return WidgetSnapshot(
-            nextTitle = "Open Circadiano",
-            uvCurrent = "—",
-            uvPeak = "",
-            phaseLine = "Solar day",
-            temperature = "—",
-            nextWindowLine = "—",
-            coastAvailable = false,
-            coastSea = "—",
-            coastWaves = "—",
-            coastTrend = "",
-            rhythmImagePath = null,
-            coastImagePath = null,
-            primaryImagePath = null,
-            rhythmImageDarkPath = null,
-            coastImageDarkPath = null,
-            primaryImageDarkPath = null,
-            timeZoneId = null,
-            lastUpdatedAtMillis = null,
-        )
+        val values = try {
+            withTimeoutOrNull(4000) {
+                withContext(Dispatchers.IO) { context.widgetStore.data.first() }
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read widget snapshot", error)
+            null
+        } ?: return emptySnapshot(context)
         return WidgetSnapshot(
-            nextTitle = values[nextTitle] ?: "Open Circadiano",
-            uvCurrent = values[uvCurrent] ?: "—",
+            nextTitle = values[nextTitle] ?: context.getString(R.string.widget_open_circadiano),
+            uvCurrent = values[uvCurrent] ?: context.getString(R.string.value_unavailable),
             uvPeak = values[uvPeak] ?: "",
-            phaseLine = values[phaseLine] ?: "Solar day",
-            temperature = values[temperature] ?: "—",
-            nextWindowLine = values[nextWindow] ?: "—",
+            phaseLine = values[phaseLine] ?: context.getString(R.string.widget_solar_day),
+            temperature = values[temperature] ?: context.getString(R.string.value_unavailable),
+            nextWindowLine = values[nextWindow] ?: context.getString(R.string.value_unavailable),
             coastAvailable = values[coastAvailable] == "1",
-            coastSea = values[coastSea] ?: "—",
-            coastWaves = values[coastWaves] ?: "—",
+            coastSea = values[coastSea] ?: context.getString(R.string.value_unavailable),
+            coastWaves = values[coastWaves] ?: context.getString(R.string.value_unavailable),
             coastTrend = values[coastTrend] ?: "",
             rhythmImagePath = values[rhythmPath],
             coastImagePath = values[coastPath],
@@ -74,33 +65,9 @@ object WidgetStateStore {
             coastImageDarkPath = values[coastDarkPath],
             primaryImageDarkPath = values[primaryDarkPath],
             timeZoneId = values[timeZone],
-            lastUpdatedAtMillis = values[updatedAt],
+            renderedAtMillis = values[renderedAt],
+            dataFetchedAtMillis = values[dataFetchedAt],
         )
-    }
-
-    fun readBlocking(context: Context): WidgetSnapshot = runBlocking {
-        runCatching { read(context) }.getOrElse {
-            WidgetSnapshot(
-                nextTitle = "Open Circadiano",
-                uvCurrent = "—",
-                uvPeak = "",
-                phaseLine = "Solar day",
-                temperature = "—",
-                nextWindowLine = "—",
-                coastAvailable = false,
-                coastSea = "—",
-                coastWaves = "—",
-                coastTrend = "",
-                rhythmImagePath = null,
-                coastImagePath = null,
-                primaryImagePath = null,
-                rhythmImageDarkPath = null,
-                coastImageDarkPath = null,
-                primaryImageDarkPath = null,
-                timeZoneId = null,
-                lastUpdatedAtMillis = null,
-            )
-        }
     }
 
     suspend fun write(context: Context, snapshot: WidgetSnapshot) {
@@ -122,9 +89,38 @@ object WidgetStateStore {
             snapshot.coastImageDarkPath?.let { path -> it[coastDarkPath] = path } ?: it.remove(coastDarkPath)
             snapshot.primaryImageDarkPath?.let { path -> it[primaryDarkPath] = path } ?: it.remove(primaryDarkPath)
             snapshot.timeZoneId?.let { zone -> it[timeZone] = zone } ?: it.remove(timeZone)
-            snapshot.lastUpdatedAtMillis?.let { ts -> it[updatedAt] = ts } ?: it.remove(updatedAt)
+            snapshot.renderedAtMillis?.let { ts -> it[renderedAt] = ts } ?: it.remove(renderedAt)
+            snapshot.dataFetchedAtMillis?.let { ts -> it[dataFetchedAt] = ts } ?: it.remove(dataFetchedAt)
         }
     }
+
+    suspend fun clear(context: Context) {
+        context.widgetStore.edit { it.clear() }
+    }
+
+    private fun emptySnapshot(context: Context) = WidgetSnapshot(
+        nextTitle = context.getString(R.string.widget_open_circadiano),
+        uvCurrent = context.getString(R.string.value_unavailable),
+        uvPeak = "",
+        phaseLine = context.getString(R.string.widget_solar_day),
+        temperature = context.getString(R.string.value_unavailable),
+        nextWindowLine = context.getString(R.string.value_unavailable),
+        coastAvailable = false,
+        coastSea = context.getString(R.string.value_unavailable),
+        coastWaves = context.getString(R.string.value_unavailable),
+        coastTrend = "",
+        rhythmImagePath = null,
+        coastImagePath = null,
+        primaryImagePath = null,
+        rhythmImageDarkPath = null,
+        coastImageDarkPath = null,
+        primaryImageDarkPath = null,
+        timeZoneId = null,
+        renderedAtMillis = null,
+        dataFetchedAtMillis = null,
+    )
+
+    private const val TAG = "WidgetStateStore"
 }
 
 data class WidgetSnapshot(
@@ -145,5 +141,6 @@ data class WidgetSnapshot(
     val coastImageDarkPath: String?,
     val primaryImageDarkPath: String?,
     val timeZoneId: String?,
-    val lastUpdatedAtMillis: Long?,
+    val renderedAtMillis: Long?,
+    val dataFetchedAtMillis: Long?,
 )

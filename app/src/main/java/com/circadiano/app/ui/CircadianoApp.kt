@@ -90,7 +90,10 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 state = state,
                 onDayDetails = { navigate(Routes.Day) },
                 onFasting = { navigate(Routes.Fasting) },
-                onCoast = { navigate(Routes.Coast) },
+                onCoast = {
+                    viewModel.refreshMarine()
+                    navigate(Routes.Coast)
+                },
                 onRefresh = { viewModel.refreshForecast() },
                 onLocation = { navigate(Routes.Location) },
                 onLogSignal = viewModel::logSignal,
@@ -116,6 +119,9 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 onProtocol = viewModel::setProtocolEnabled,
                 onSleepSchedule = viewModel::setSleepSchedule,
                 onWakeAlarm = viewModel::setWakeAlarm,
+                onAlarmSnoozeMinutes = viewModel::setAlarmSnoozeMinutes,
+                onTestAlarm = viewModel::testAlarm,
+                onAlarmCapabilitiesChanged = viewModel::reconcileAlarms,
                 onApplyRecommendedSleep = viewModel::applyRecommendedSleepSchedule,
                 onDelete = viewModel::deletePersonalData,
             )
@@ -138,6 +144,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 onBack = ::goBack,
                 onSave = viewModel::saveReminder,
                 onDelete = viewModel::deleteReminder,
+                onCapabilitiesChanged = viewModel::reconcileAlarms,
             )
 
             Routes.Coast -> CoastScreen(state, ::goBack)

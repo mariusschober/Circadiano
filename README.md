@@ -1,46 +1,69 @@
 # Circadiano Android
 
-Circadiano is an offline-first circadian day compass anchored to local solar time. The public build provides astronomical timing, forecast UV/AQI context, optional personal signals, configurable eating/focus/workout/sleep windows, reminders, wake alarm, coast details when near the sea, and homescreen widgets—without an account.
+Circadiano is a native, offline-first circadian day compass anchored to local solar time. It combines local astronomy with optional Open-Meteo weather, UV, AQI, and Coast context; configurable eating, focus, workout, and sleep windows; personal signals; reminders; a wake alarm; a fasting timer; and home-screen widgets.
 
-## Latest APK
+It is a private daily-use application, not a current store-release project.
 
-`dist/Circadiano-Android-MVP-0.2.0-public.apk`
+## Daily shape
 
-## Highlights
+- **Now:** current solar phase, essential environmental context, and the location basis.
+- **Next:** one meaningful transition or action with its countdown, exact time, and expandable reason.
+- **Today:** a compact solar/rhythm view with detailed modeled windows available progressively.
+- **Alarm Health:** calculated and actually armed occurrence, schedule zone, exact or approximate mode, capabilities, last schedule/fire, sound, snooze, and a production-path test alarm.
+- **Reminders:** notification or alarm delivery, edit/enable/duplicate/delete controls, actual anchor/zone, and the next armed status.
 
-- Zero-input Today screen: solar phase, daylight rail, NEXT recommendation (expandable why), next-window countdown, light/UV windows, rhythms (including Vit D and overnight sleep bar), eating window card, coast, fasting timer, wake alarm, settings card.
-- Optional morning check-in and Add signal (meal/exercise only when chosen; feelings with selected chips).
-- Sleep schedule: wake at sunrise/dawn or fixed bed; preferred duration with 90-minute cycle emphasis; wake alarm at schedule wake time.
-- Eating window: first meal offset after sunrise (default +2 h; timing pack can default to sunrise).
-- Optional Kruse timing protocol (Settings toggle with one-time enable dialog).
-- Widgets: Circadiano Day (primary), Next, UV, Rhythm, Coast, Add signal.
-- The primary widget shows a live clock in the saved place's solar zone (TextClock; refreshed locally, no network), re-renders the day compass every 30 minutes in the background, and offers a manual refresh button plus an "updated/cached" timestamp so the age of the preview is always visible. In dark mode it uses a separate dark render of the PNG with a matching dark container.
+## Reliability invariants
 
-## Build
+- The wake resolver evaluates adjacent plan dates, so a fixed-bedtime plan viewed at 02:00 selects the coming morning rather than skipping a day.
+- The UI and scheduler use the same occurrence resolver and the saved schedule zone.
+- Receiving an occurrence persists and arms the next parent before notification, audio, UI, or user action.
+- A foreground ringing service—not the Activity—owns alarm sound and vibration. Dismiss, Snooze, timeout, or explicit cancellation are the only normal stop paths.
+- Structured persisted occurrence identities distinguish parent and snooze deliveries; repeated snoozes reuse one child identity.
+- Alarm status is derived from capabilities and the persisted armed ledger. Exact-alarm denial is shown as approximate/degraded delivery, never as a simple “On.”
+- Delete Personal Data runs one awaited purge transaction across occurrences, PendingIntents, notifications, work, signals, preferences, caches, widget state, and derived files.
+- Signals older than 30 days are filtered at the DAO and physically pruned at startup, insertion, and low-frequency maintenance.
+- No periodic widget network or bitmap work runs when no Circadiano widget is installed.
 
-JDK 17, Android SDK 36, Gradle 9.3.1.
+See [Alarm reliability](docs/alarm-reliability.md), [hardening report](docs/masterful-hardening-report.md), and [test report](docs/test-report.md).
+
+## Product and data boundary
+
+- Kotlin, Jetpack Compose, minSdk 26, target/compile SDK 36.
+- No account, backend, cloud sync, advertising, analytics, Google Play Services, background location, or precise-location request.
+- Local solar/circadian calculations remain useful offline.
+- Approximate foreground location and place search are optional.
+- Open-Meteo is contacted directly only for current personal use; coordinates are rounded before forecast requests.
+- Protocol content is opt-in and public builds filter unapproved rules. Missing source content is a visible diagnostic, not an invented or silently empty pack.
+- UVA, UVB, and Vitamin-D-effective times are deterministic modeled geometric windows. Forecast UVI is shown as separate environmental context and does not silently move those named reminder anchors.
+- Circadiano does not diagnose, treat, or infer disease.
+
+## Build and verify
+
+Use JDK 17 and Android SDK/build-tools 36:
 
 ```sh
-./gradlew :core:test :app:assemblePublicDebug
+./gradlew \
+  :core:test \
+  :app:testPublicDebugUnitTest \
+  :app:lintPublicRelease \
+  :app:assemblePublicDebug \
+  :app:assemblePublicRelease
 ```
 
-With bundled toolchain:
+Generate the checked dependency inventory and CycloneDX SBOM with:
 
 ```sh
-JAVA_HOME="$PWD/.toolchains/jdk-17.0.19+10/Contents/Home" \
-GRADLE_USER_HOME="$PWD/.gradle" \
-ANDROID_SDK_ROOT="$PWD/.android-sdk" \
-./.toolchains/gradle-9.3.1/bin/gradle \
-  :core:test :app:assemblePublicDebug
+./gradlew :app:generateDependencyInventory
 ```
 
-## Data boundary
+Public and internal flavors keep application IDs `com.circadiano.app.public` and `com.circadiano.app.internal`. The hardened source is versionCode 21/versionName 0.2.1 (plus its flavor suffix). Release APKs produced by this source tree are unsigned unless an owner-controlled signing configuration is supplied outside the repository.
 
-- No account, ads, analytics, or cloud sync.
-- Optional signals on-device, pruned after 30 days.
-- Rounded coordinates for weather, AQI, and marine only.
-- Health-adjacent data excluded from Android backup.
+## APK provenance
 
-## Release
+The APK under `dist/` is retained as historical evidence. It is version 0.2.0-public, debuggable, and Android-debug signed; it is **not** asserted to be a current distributable release. Other historical APKs differ in version, signing, and protocol contents. Exact hashes and certificate findings are in [the test report](docs/test-report.md).
 
-See `docs/play-release-checklist.md`. Production still needs Open-Meteo commercial licence, Worker proxy, publisher privacy URL, Play declarations, and production signing. The public flavor includes an **opt-in** protocol pack (not empty); store listing should describe general-wellness timing and the optional pack.
+Never install over the owner’s existing app until its installed package name and signing-certificate SHA-256 have been compared with the proposed APK. This hardening pass did not inspect, uninstall, clear, or update a physical device.
+
+## Ownership decisions
+
+Circadiano’s application licence, production signing identity, and the sunrise image’s public-distribution rights remain owner decisions. Optional future publication gates are deliberately separated in [the publication checklist](docs/play-release-checklist.md).

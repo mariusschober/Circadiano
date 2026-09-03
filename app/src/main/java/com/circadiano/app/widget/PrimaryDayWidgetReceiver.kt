@@ -10,11 +10,8 @@ import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.util.Log
 import android.widget.RemoteViews
-import com.circadiano.app.CircadianoApplication
 import com.circadiano.app.R
-import com.circadiano.app.ui.buildCircadianoState
-import com.circadiano.app.ui.loadProtocolRules
-import com.circadiano.core.location.TimezoneFallback
+import com.circadiano.app.data.BackgroundWidgetWork
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -23,101 +20,91 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-/** Headless widget refresh: rebuild state from repositories and repaint everything. */
-object PrimaryDayWidgetRefresher {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    fun refresh(context: Context, widgetIds: IntArray? = null, forceForecast: Boolean = false) {
-        val app = context.applicationContext as CircadianoApplication
-        scope.launch {
-            runCatching {
-                val preferences = kotlinx.coroutines.withTimeoutOrNull(6000) {
-                    app.container.preferences.preferences.first()
-                } ?: return@runCatching Log.w(PrimaryDayWidgetReceiver.TAG, "preferences timeout")
-                val location = preferences.savedLocation ?: TimezoneFallback.current()
-                val signals = kotlinx.coroutines.withTimeoutOrNull(4000) {
-                    app.container.signals.recent.first()
-                } ?: emptyList()
-                val weather = kotlinx.coroutines.withTimeoutOrNull(8000) {
-                    app.container.weather.load(location, force = forceForecast).getOrNull()
-                } ?: app.container.weather.load(location, force = false).getOrNull()
-                val marine = kotlinx.coroutines.withTimeoutOrNull(8000) {
-                    app.container.marine.load(location, force = forceForecast).getOrNull()
-                } ?: app.container.marine.load(location, force = false).getOrNull()
-                val state = buildCircadianoState(
-                    container = app.container,
-                    preferences = preferences,
-                    signals = signals,
-                    weather = weather,
-                    marine = marine,
-                    protocolRules = loadProtocolRules(app.container),
-                    locationOverride = location,
-                )
-                CircadianoWidgetUpdater.updateAll(app, state, forcePng = forceForecast)
-            }.onFailure { Log.w(PrimaryDayWidgetReceiver.TAG, "background widget refresh failed", it) }
-        }
-    }
-}
 
 class PrimaryDayWidgetReceiver : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
-        // Immediate cached paint — never show widget_loading after reboot/install
-        runCatching { renderAll(context) }
-        PrimaryDayWidgetRefresher.refresh(context, null, forceForecast = false)
+        BackgroundWidgetWork.setEnabled(context, true)
+        renderAsync(context)
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        runCatching { renderAll(context) }
-        PrimaryDayWidgetRefresher.refresh(context, appWidgetIds)
+        // Provider broadcasts are externally reachable by platform design. They may repaint the
+        // persisted snapshot, but only the non-exported refresh receiver or WorkManager may fetch.
+        renderAsync(context)
     }
 
-    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: android.os.Bundle?) {
-        runCatching { renderAll(context) }
-        PrimaryDayWidgetRefresher.refresh(context, intArrayOf(appWidgetId))
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle?,
+    ) {
+        if (AndroidWidgetInventory(context).installed().contains(CircadianoWidgetType.PRIMARY, appWidgetId)) {
+            renderAsync(context)
+        }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ACTION_REFRESH) {
-            // Paint cached snapshot instantly so tap feels alive, then rebuild
-            runCatching { renderAll(context) }
-            val id = intent.getIntExtra(EXTRA_WIDGET_ID, -1)
-            PrimaryDayWidgetRefresher.refresh(
-                context,
-                if (id >= 0) intArrayOf(id) else null,
-                forceForecast = true,
-            )
-        } else {
-            super.onReceive(context, intent)
+    override fun onDisabled(context: Context) {
+        BackgroundWidgetWork.setEnabled(context, AndroidWidgetInventory(context).installed().any)
+    }
+
+    private fun renderAsync(context: Context) {
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                // Serialize externally initiated provider repaints with refresh and purge so an
+                // already-started callback cannot restore a stale pre-purge snapshot afterward.
+                WidgetRefreshLock.run { renderAll(context.applicationContext) }
+            } catch (error: Exception) {
+                Log.w(TAG, "Provider repaint failed", error)
+            } finally {
+                pending.finish()
+            }
         }
     }
 
     companion object {
         const val TAG = "PrimaryDayWidget"
-        const val ACTION_REFRESH = "com.circadiano.app.action.REFRESH_PRIMARY_WIDGET"
-        const val EXTRA_WIDGET_ID = "widget_id"
         private const val STALE_MINUTES = 30L
         private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
-        fun renderAll(context: Context) {
-            val snapshot = WidgetStateStore.readBlocking(context)
+        suspend fun renderAll(context: Context) {
+            val snapshot = WidgetStateStore.read(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, PrimaryDayWidgetReceiver::class.java))
-            ids.forEach { id ->
-                runCatching { manager.updateAppWidget(id, buildViews(context, id, snapshot)) }
-                    .onFailure { Log.w(TAG, "failed to render primary widget $id", it) }
+            val errors = mutableListOf<Exception>()
+            val bitmap = loadPrimaryBitmap(context, snapshot)
+            try {
+                ids.forEach { id ->
+                    try {
+                        manager.updateAppWidget(id, buildViews(context, id, snapshot, bitmap))
+                    } catch (error: Exception) {
+                        errors += error
+                        Log.w(TAG, "failed to render primary widget $id", error)
+                    }
+                }
+            } finally {
+                bitmap?.recycle()
             }
+            if (errors.isNotEmpty()) throw WidgetRefreshException(errors)
         }
 
-        private fun buildViews(context: Context, widgetId: Int, snapshot: WidgetSnapshot): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_primary)
+        private fun loadPrimaryBitmap(context: Context, snapshot: WidgetSnapshot): android.graphics.Bitmap? {
             val dark = isSystemDark(context)
             val primaryPath = if (dark) snapshot.primaryImageDarkPath else snapshot.primaryImagePath
             val fallbackPath = if (dark) snapshot.primaryImagePath else snapshot.primaryImageDarkPath
-            val bitmap = primaryPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
-                ?: fallbackPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
+            return primaryPath?.takeIf { File(it).exists() }?.let(BitmapFactory::decodeFile)
+                ?: fallbackPath?.takeIf { File(it).exists() }?.let(BitmapFactory::decodeFile)
+        }
+
+        private fun buildViews(
+            context: Context,
+            widgetId: Int,
+            snapshot: WidgetSnapshot,
+            bitmap: android.graphics.Bitmap?,
+        ): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.widget_primary)
             if (bitmap != null) {
                 views.setImageViewBitmap(R.id.primary_image, bitmap)
                 views.setViewVisibility(R.id.primary_image, android.view.View.VISIBLE)
@@ -125,48 +112,83 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
             } else {
                 views.setViewVisibility(R.id.primary_image, android.view.View.GONE)
                 views.setViewVisibility(R.id.fallback_label, android.view.View.VISIBLE)
-                views.setTextViewText(R.id.fallback_label, snapshot.nextTitle.ifBlank { "Tap to open Circadiano" })
+                views.setTextViewText(R.id.fallback_label, snapshot.nextTitle.ifBlank { context.getString(R.string.widget_tap_to_open) })
             }
-            val zoneId = runCatching { ZoneId.of(snapshot.timeZoneId ?: ZoneId.systemDefault().id) }
-                .getOrElse { ZoneId.systemDefault() }.id
-            runCatching { views.setString(R.id.clock, "setTimeZone", zoneId) }
-                .onFailure { Log.w(TAG, "setTimeZone failed for $zoneId", it) }
-            snapshot.lastUpdatedAtMillis?.let { ts ->
-                runCatching {
-                    val at = Instant.ofEpochMilli(ts).atZone(ZoneId.of(zoneId))
-                    val stale = Duration.between(at, Instant.now()).toMinutes() > STALE_MINUTES
-                    views.setTextViewText(R.id.updated_label, "${if (stale) "cached" else "updated"} ${at.format(timeFormat)}")
-                }
-            } ?: run { views.setTextViewText(R.id.updated_label, "") }
+            val zone = runCatching { ZoneId.of(snapshot.timeZoneId ?: ZoneId.systemDefault().id) }
+                .getOrElse { ZoneId.systemDefault() }
+            views.setString(R.id.clock, "setTimeZone", zone.id)
+            val now = Instant.now()
+            val dataLabel = snapshot.dataFetchedAtMillis?.let { raw ->
+                val at = Instant.ofEpochMilli(raw).atZone(zone)
+                val stale = Duration.between(at.toInstant(), now).toMinutes() > STALE_MINUTES
+                "${if (stale) context.getString(R.string.widget_cached) else context.getString(R.string.widget_data)} ${at.format(timeFormat)}"
+            }
+            val renderLabel = snapshot.renderedAtMillis?.let { raw ->
+                val at = Instant.ofEpochMilli(raw).atZone(zone)
+                "${context.getString(R.string.widget_rendered)} ${at.format(timeFormat)}"
+            }
+            views.setTextViewText(R.id.updated_label, listOfNotNull(dataLabel, renderLabel).joinToString(" · "))
             views.setOnClickPendingIntent(R.id.primary_image, openApp(context, widgetId))
             views.setOnClickPendingIntent(R.id.fallback_label, openApp(context, widgetId))
             views.setOnClickPendingIntent(R.id.refresh_button, refreshPending(context, widgetId))
             return views
         }
 
-        private fun openApp(context: Context, widgetId: Int): PendingIntent {
-            val launch = WidgetIntents.launch(context)
-            return PendingIntent.getActivity(
-                context,
-                7000 + widgetId,
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        }
+        private fun openApp(context: Context, widgetId: Int): PendingIntent = PendingIntent.getActivity(
+            context,
+            7000 + widgetId,
+            WidgetIntents.launch(context),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
-        private fun refreshPending(context: Context, widgetId: Int): PendingIntent {
-            val intent = Intent(context, PrimaryDayWidgetReceiver::class.java)
-                .setAction(ACTION_REFRESH)
-                .putExtra(EXTRA_WIDGET_ID, widgetId)
-            return PendingIntent.getBroadcast(
-                context,
-                8000 + widgetId,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-        }
+        private fun refreshPending(context: Context, widgetId: Int): PendingIntent = PendingIntent.getBroadcast(
+            context,
+            8000 + widgetId,
+            Intent(context, WidgetRefreshReceiver::class.java).apply {
+                action = WidgetRefreshReceiver.ACTION_REFRESH
+                data = android.net.Uri.parse("circadiano://widget-refresh/$widgetId")
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         private fun isSystemDark(context: Context): Boolean =
             context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     }
+}
+
+/** Non-exported, ID-validated and throttled target for the custom manual-refresh action. */
+class WidgetRefreshReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_REFRESH) return
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val inventory = AndroidWidgetInventory(context).installed()
+        val valid = inventory.contains(CircadianoWidgetType.PRIMARY, id)
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (!ManualWidgetRefreshPolicy.accept(valid, now, preferences.getLong(KEY_LAST_REFRESH, 0L))) return
+        preferences.edit().putLong(KEY_LAST_REFRESH, now).commit()
+        val result = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                WidgetRefreshCoordinator(context.applicationContext).refresh(forceNetwork = true)
+            } catch (error: Exception) {
+                Log.w(PrimaryDayWidgetReceiver.TAG, "Manual widget refresh failed", error)
+            } finally {
+                result.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_REFRESH = "com.circadiano.app.action.REFRESH_PRIMARY_WIDGET"
+        private const val PREFS = "circadiano_widget_refresh"
+        private const val KEY_LAST_REFRESH = "last_refresh"
+    }
+}
+
+internal object ManualWidgetRefreshPolicy {
+    const val THROTTLE_MILLIS = 30_000L
+    fun accept(validWidgetId: Boolean, nowMillis: Long, lastMillis: Long): Boolean =
+        validWidgetId && (lastMillis <= 0L || nowMillis < lastMillis || nowMillis - lastMillis >= THROTTLE_MILLIS)
 }

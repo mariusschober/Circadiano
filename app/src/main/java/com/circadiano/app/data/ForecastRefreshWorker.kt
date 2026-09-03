@@ -1,64 +1,59 @@
 package com.circadiano.app.data
 
 import android.content.Context
-import android.util.Log
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.circadiano.app.CircadianoApplication
-import com.circadiano.app.ui.buildCircadianoState
-import com.circadiano.app.ui.loadProtocolRules
-import com.circadiano.app.widget.CircadianoWidgetUpdater
-import com.circadiano.core.location.TimezoneFallback
+import com.circadiano.app.widget.AndroidWidgetInventory
+import com.circadiano.app.widget.WidgetRefreshCoordinator
+import com.circadiano.app.widget.WidgetRefreshResult
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.flow.first
 
 class ForecastRefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
-    override suspend fun doWork(): Result {
-        val app = applicationContext as CircadianoApplication
-        return runCatching {
-            val preferences = app.container.preferences.preferences.first()
-            val location = preferences.savedLocation ?: TimezoneFallback.current()
-            val signals = app.container.signals.recent.first()
-            // Cache-fresh load: refreshes from the network only when the 30-minute cache is stale.
-            val weather = app.container.weather.load(location, force = false).getOrNull()
-            val marine = app.container.marine.load(location, force = false).getOrNull()
-            val state = buildCircadianoState(
-                container = app.container,
-                preferences = preferences,
-                signals = signals,
-                weather = weather,
-                marine = marine,
-                protocolRules = loadProtocolRules(app.container),
-                locationOverride = location,
-            )
-            CircadianoWidgetUpdater.updateAll(app, state)
-            Result.success()
-        }.getOrElse { e ->
-            Log.w("ForecastRefreshWorker", "refresh failed", e)
-            Result.retry()
-        }
+    override suspend fun doWork(): Result = when (
+        WidgetRefreshCoordinator(applicationContext).refresh(forceNetwork = false, allowNetwork = true)
+    ) {
+        WidgetRefreshResult.UPDATED, WidgetRefreshResult.NO_WIDGETS -> Result.success()
+        WidgetRefreshResult.FAILED -> Result.retry()
     }
 }
 
-object BackgroundRefresh {
-    private const val WORK_NAME = "circadiano-alert-forecast-refresh"
-    @Volatile private var initializedInProcess = false
+class WidgetLocalRefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result = when (
+        WidgetRefreshCoordinator(applicationContext).refresh(forceNetwork = false, allowNetwork = false)
+    ) {
+        WidgetRefreshResult.UPDATED, WidgetRefreshResult.NO_WIDGETS -> Result.success()
+        WidgetRefreshResult.FAILED -> Result.retry()
+    }
+}
 
-    fun update(context: Context, enabled: Boolean) {
-        if (!enabled) {
-            if (initializedInProcess) WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+object BackgroundWidgetWork {
+    const val WORK_NAME = "circadiano-widget-refresh"
+    const val NETWORK_WORK_NAME = "circadiano-widget-provider-refresh"
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        val manager = WorkManager.getInstance(context)
+        val shouldRun = enabled && AndroidWidgetInventory(context).installed().any
+        if (!shouldRun) {
+            manager.cancelUniqueWork(WORK_NAME)
+            manager.cancelUniqueWork(NETWORK_WORK_NAME)
             return
         }
-        val manager = WorkManager.getInstance(context)
-        initializedInProcess = true
-        val request = PeriodicWorkRequestBuilder<ForecastRefreshWorker>(30, TimeUnit.MINUTES)
+        val localRequest = PeriodicWorkRequestBuilder<WidgetLocalRefreshWorker>(30, TimeUnit.MINUTES)
+            .build()
+        val networkRequest = PeriodicWorkRequestBuilder<ForecastRefreshWorker>(1, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, localRequest)
+        manager.enqueueUniquePeriodicWork(NETWORK_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, networkRequest)
     }
+}
+
+/** Kept for existing settings call sites; it can never schedule work without an installed widget. */
+object BackgroundRefresh {
+    fun update(context: Context, enabled: Boolean) = BackgroundWidgetWork.setEnabled(context, enabled)
 }

@@ -14,6 +14,7 @@ import com.circadiano.core.model.TimeWindow
 import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 object WidgetRailRenderer {
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
@@ -98,9 +99,9 @@ object WidgetRailRenderer {
         }
         val uvMeta = Paint(smallPaint).apply { textAlign = Paint.Align.RIGHT }
         c.drawText("UV", width - 44f, 84f, uvLabel)
-        val uvText = uvIndex?.let { String.format("%.1f", it) } ?: "—"
+        val uvText = uvIndex?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "—"
         c.drawText(uvText, width - 44f, baseline, uvValue)
-        val temp = temperatureC?.let { String.format("%.0f°", it) } ?: "—"
+        val temp = temperatureC?.let { String.format(Locale.ROOT, "%.0f°", it) } ?: "—"
         val aqiText = aqi?.let { "AQI $it" }
         c.drawText(listOfNotNull(temp, aqiText).joinToString(" · "), width - 44f, baseline + 52f, uvMeta)
 
@@ -275,8 +276,8 @@ object WidgetRailRenderer {
         val nowX = left + frac(now) * (right - left)
         c.drawLine(nowX, y - 28f, nowX, y + 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.nowLine; strokeWidth = 3f })
 
-        val sea = marine.seaSurfaceTemperatureC?.let { String.format("%.1f°", it) } ?: "—"
-        val waves = marine.significantWaveHeightM?.let { String.format("%.1f m", it) } ?: "—"
+        val sea = marine.seaSurfaceTemperatureC?.let { String.format(Locale.ROOT, "%.1f°", it) } ?: "—"
+        val waves = marine.significantWaveHeightM?.let { String.format(Locale.ROOT, "%.1f m", it) } ?: "—"
         val trend = marine.seaLevelTrend.name.lowercase().replaceFirstChar(Char::uppercase)
         c.drawText("SEA $sea", 28f, height - 70f, value)
         c.drawText("WAVES $waves", width * 0.38f, height - 70f, value)

@@ -1,9 +1,8 @@
 package com.circadiano.app.data
 
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 data class PlaceResult(
@@ -13,21 +12,14 @@ data class PlaceResult(
     val timeZoneId: String,
 )
 
-class PlaceSearchRepository {
-    fun search(query: String): Result<List<PlaceResult>> = runCatching {
+class PlaceSearchRepository(
+    private val http: ForecastHttpClient = SafeForecastHttpClient(),
+) {
+    suspend fun search(query: String): Result<List<PlaceResult>> = try {
         val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
-        val connection = URL("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=5&language=en&format=json").openConnection() as HttpURLConnection
-        val payload = try {
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 8_000
-            connection.setRequestProperty("Accept", "application/json")
-            if (connection.responseCode !in 200..299) error("Search provider returned ${connection.responseCode}")
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-        val results = JSONObject(payload).optJSONArray("results") ?: return@runCatching emptyList()
-        (0 until results.length()).map { index ->
+        val payload = http.get("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=5&language=en&format=json")
+        val results = JSONObject(payload).optJSONArray("results")
+        val places = if (results == null) emptyList() else (0 until results.length()).map { index ->
             val item = results.getJSONObject(index)
             val name = listOf(
                 item.getString("name"),
@@ -41,6 +33,10 @@ class PlaceSearchRepository {
                 timeZoneId = item.getString("timezone"),
             )
         }
+        Result.success(places)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (error: Exception) {
+        Result.failure(error)
     }
 }
-

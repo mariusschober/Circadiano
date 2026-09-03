@@ -4,6 +4,7 @@
     <exclude domain="database" path="circadiano.db-shm" />
     <exclude domain="database" path="circadiano.db-wal" />
     <exclude domain="file" path="datastore/" />
+    <exclude domain="file" path="widgets/" />
+    <exclude domain="file" path="export-staging/" />
     <exclude domain="sharedpref" path="." />
 </full-backup-content>
-

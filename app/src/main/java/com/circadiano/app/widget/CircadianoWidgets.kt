@@ -33,6 +33,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.circadiano.app.MainActivity
 import com.circadiano.app.R
+import com.circadiano.app.data.BackgroundWidgetWork
 import java.io.File
 
 private val Sand = Color(0xFFF5EEDC)
@@ -63,10 +64,11 @@ private fun themePath(dark: String?, light: String?, isDark: Boolean): String? =
 class NextActionWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateStore.read(context)
+        val label = context.getString(R.string.widget_label_next)
         provideContent {
             HeroCard(
                 context = context,
-                label = "NEXT",
+                label = label,
                 title = snapshot.nextTitle,
                 subtitle = snapshot.phaseLine,
                 accent = Violet,
@@ -78,12 +80,14 @@ class NextActionWidget : GlanceAppWidget() {
 class UvIndexWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateStore.read(context)
+        val label = context.getString(R.string.widget_label_uv_index)
+        val fallback = context.getString(R.string.widget_forecast)
         provideContent {
             HeroCard(
                 context = context,
-                label = "UV INDEX",
+                label = label,
                 title = snapshot.uvCurrent,
-                subtitle = snapshot.uvPeak.ifBlank { "Forecast" },
+                subtitle = snapshot.uvPeak.ifBlank { fallback },
                 accent = Violet,
                 largeTitle = true,
             )
@@ -94,6 +98,9 @@ class UvIndexWidget : GlanceAppWidget() {
 class RhythmWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateStore.read(context)
+        val rhythmDescription = context.getString(R.string.widget_rhythm_content_description)
+        val label = context.getString(R.string.widget_label_today_rhythm)
+        val openApp = context.getString(R.string.widget_open_app)
         provideContent {
             val path = snapshot.rhythmImagePath
             val isDark = isSystemDark(LocalContext.current)
@@ -108,7 +115,7 @@ class RhythmWidget : GlanceAppWidget() {
                 ) {
                     Image(
                         provider = ImageProvider(rhythmBmp),
-                        contentDescription = "Today's rhythm",
+                        contentDescription = rhythmDescription,
                         modifier = GlanceModifier.fillMaxSize().padding(6.dp),
                         contentScale = ContentScale.Fit,
                     )
@@ -116,9 +123,9 @@ class RhythmWidget : GlanceAppWidget() {
             } else {
                 HeroCard(
                     context = context,
-                    label = "TODAY'S RHYTHM",
+                    label = label,
                     title = snapshot.phaseLine,
-                    subtitle = "Open app",
+                    subtitle = openApp,
                     accent = Moss,
                 )
             }
@@ -129,6 +136,10 @@ class RhythmWidget : GlanceAppWidget() {
 class CoastWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateStore.read(context)
+        val coastDescription = context.getString(R.string.widget_coast_content_description)
+        val label = context.getString(R.string.widget_label_coast)
+        val nearSea = context.getString(R.string.widget_near_sea_only)
+        val nearSeaDetail = context.getString(R.string.widget_near_sea_detail)
         provideContent {
             val path = snapshot.coastImagePath
             val isDark = isSystemDark(LocalContext.current)
@@ -147,7 +158,7 @@ class CoastWidget : GlanceAppWidget() {
                 ) {
                     Image(
                         provider = ImageProvider(coastBmp),
-                        contentDescription = "Coast",
+                        contentDescription = coastDescription,
                         modifier = GlanceModifier.fillMaxSize().padding(4.dp),
                         contentScale = ContentScale.Fit,
                     )
@@ -155,9 +166,9 @@ class CoastWidget : GlanceAppWidget() {
             } else {
                 HeroCard(
                     context = context,
-                    label = "COAST",
-                    title = "Near sea only",
-                    subtitle = "Shows within ~30 km",
+                    label = label,
+                    title = nearSea,
+                    subtitle = nearSeaDetail,
                     accent = Moss,
                     route = "coast",
                 )
@@ -168,12 +179,15 @@ class CoastWidget : GlanceAppWidget() {
 
 class SignalWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val label = context.getString(R.string.widget_label_signal)
+        val title = context.getString(R.string.widget_add_signal)
+        val subtitle = context.getString(R.string.widget_log_signal_detail)
         provideContent {
             HeroCard(
                 context = context,
-                label = "SIGNAL",
-                title = "Add signal",
-                subtitle = "Log meal, exercise, feel",
+                label = label,
+                title = title,
+                subtitle = subtitle,
                 accent = Violet,
                 openSignal = true,
             )
@@ -239,22 +253,36 @@ private fun HeroCard(
     }
 }
 
-class NextActionWidgetReceiver : GlanceAppWidgetReceiver() {
+abstract class ManagedGlanceWidgetReceiver : GlanceAppWidgetReceiver() {
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        // This receiver must remain exported for the launcher. Never perform network work from an
+        // exported callback; the unique periodic worker performs the initial/provider refresh.
+        BackgroundWidgetWork.setEnabled(context, true)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        BackgroundWidgetWork.setEnabled(context, AndroidWidgetInventory(context).installed().any)
+    }
+}
+
+class NextActionWidgetReceiver : ManagedGlanceWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NextActionWidget()
 }
 
-class UvIndexWidgetReceiver : GlanceAppWidgetReceiver() {
+class UvIndexWidgetReceiver : ManagedGlanceWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = UvIndexWidget()
 }
 
-class RhythmWidgetReceiver : GlanceAppWidgetReceiver() {
+class RhythmWidgetReceiver : ManagedGlanceWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = RhythmWidget()
 }
 
-class CoastWidgetReceiver : GlanceAppWidgetReceiver() {
+class CoastWidgetReceiver : ManagedGlanceWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CoastWidget()
 }
 
-class SignalWidgetReceiver : GlanceAppWidgetReceiver() {
+class SignalWidgetReceiver : ManagedGlanceWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = SignalWidget()
 }

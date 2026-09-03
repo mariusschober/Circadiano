@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="fitCenter"
-        android:contentDescription="Circadiano day" />
+        android:contentDescription="@string/widget_day_content_description" />
 
     <TextView
         android:id="@+id/fallback_label"
@@ -19,7 +19,7 @@
         android:background="@color/widget_background"
         android:fontFamily="sans-serif"
         android:padding="12dp"
-        android:text="Tap to open Circadiano"
+        android:text="@string/widget_tap_to_open"
         android:textColor="@color/widget_clock"
         android:textSize="14sp"
         android:textStyle="bold"
@@ -58,7 +58,7 @@
         android:layout_marginTop="72dp"
         android:layout_marginEnd="8dp"
         android:background="@drawable/widget_refresh_card"
-        android:contentDescription="Refresh widget"
+        android:contentDescription="@string/widget_refresh"
         android:padding="6dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_refresh"
