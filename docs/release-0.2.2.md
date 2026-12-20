@@ -23,10 +23,6 @@ The build named Circadiano QA installs separately as `com.circadiano.app.public.
 3. Return to Open-Meteo and open Coast. Check a coastal city and an inland one. Compare foreground and widget values after a location change, a midnight rollover and a manual refresh.
 4. Check the [device matrix](android-review.md) before release. The manual GitHub workflow `device-qa.yml` targets emulators on API 26, 31, 33, 34 and 36. It does not publish any APK.
 
-## Source transfer
-
-A complete bundle can be cloned with `git clone -b review/android Circadiano.bundle Circadiano`. For an existing checkout, fetch the branch with `git fetch /path/to/Circadiano.bundle refs/heads/review/android` and review `git diff main...FETCH_HEAD`. The PWA remains on its own branch and does not contain these Android provider changes.
-
 For signing, provider obligations, rights and outstanding release checks see [Zapstore readiness](zapstore-readiness.md).
 
 ## Verification for this build

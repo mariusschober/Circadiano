@@ -1,16 +1,10 @@
 # Android review and handoff
 
-## Branch decisions
+## Integration history
 
-Both remote topic branches were exactly one commit ahead of `main` (dd54708), with no commits behind it. Neither was merged. Recheck ancestry if upstream moves.
+The Android work includes the full hardening change from [PR #1](https://github.com/mariusschober/Circadiano/pull/1) (`bbd7a20`). Historical debug and benchmark APKs were removed from the current source tree. Their hashes remain in the [test report](test-report.md).
 
-| Branch | Recommendation | Evidence |
-| --- | --- | --- |
-| `main` | Keep as the integration branch | The tracked MVP is debug-signed. Do not promote it to a release. |
-| `codex/masterful-hardening-2026-09-03` (bbd7a20) | Include via `review/android` and retire after integration and validation | Adds Room migrations, durable alarm occurrences, ringing service, deletion, forecast caching, widget scheduling, tests and CI. The Android review builds directly on it. Merging both separately is redundant. |
-| `devin/1789148493-circadiano-pwa` (14e77fa) | Keep separate if the web app is wanted. Otherwise archive before deletion. | All 55 files are under web/. The separate local `review/pwa-wake` (1accb8c) fixes a reproduced one-day wake error. The original 39 tests passed without catching it. All 40 now pass and the production build succeeds, with a large JS chunk warning. Browser alarms still depend on the app being open. Web geolocation can return precise coordinates, so review its privacy copy separately. |
-
-No remote branch is redundant yet. After a history-preserving merge, check `git merge-base --is-ancestor <topic-tip> origin/main` before pruning. After a squash, compare the actual file changes. There was no remote merge, deletion, release or publication.
+[PR #2](https://github.com/mariusschober/Circadiano/pull/2) is a separate web app. Its wake resolver fix (`1accb8c`) covers a one-day error that the original 39 tests missed. All 40 tests passed and the production build succeeded with a large JS chunk warning. Browser alarms depend on the app being open. Review precise geolocation and privacy copy before distributing the web app.
 
 ## Changes beyond the hardening branch
 

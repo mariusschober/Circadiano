@@ -1,73 +1,81 @@
-# Circadiano Android
+# Circadiano
 
-Circadiano is a native, offline-first circadian day compass anchored to local solar time. It combines local astronomy with optional Open-Meteo or MET Norway forecasts, offline city search, configurable eating, focus, workout, and sleep windows; personal signals; reminders; a wake alarm; a fasting timer; and home-screen widgets.
+![Circadiano · Follow your local sun](docs/daylight.svg)
 
-See the [0.2.2 release notes](docs/release-0.2.2.md), the [Android review and device checks](docs/android-review.md) and [Zapstore release audit](docs/zapstore-readiness.md). The APK under `dist/` is a historical debug build.
+<p align="center">
+  <strong>Plan your day around daylight, wherever you wake up.</strong><br>
+  Free and open source for Android 8+. No account, ads or analytics.
+</p>
 
-## Daily shape
+<p align="center">
+  <a href="https://github.com/mariusschober/Circadiano/actions/workflows/android-ci.yml"><img alt="Android verification" src="https://github.com/mariusschober/Circadiano/actions/workflows/android-ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-35665b"></a>
+  <a href="docs/release-0.2.2.md"><img alt="0.2.2 release candidate" src="https://img.shields.io/badge/0.2.2-release_candidate-85442e"></a>
+</p>
 
-- **Now:** current solar phase, essential environmental context, and the location basis.
-- **Next:** one meaningful transition or action with its countdown, exact time, and expandable reason.
-- **Today:** a compact solar/rhythm view with detailed modeled windows available progressively.
-- **Alarm Health:** calculated and actually armed occurrence, schedule zone, exact or approximate mode, capabilities, last schedule/fire, sound, snooze, and a production-path test alarm.
-- **Reminders:** notification or alarm delivery, edit/enable/duplicate/delete controls, actual anchor/zone, and the next armed status.
+<p align="center">
+  <a href="#try-it-on-android">Try it</a> ·
+  <a href="#choose-what-goes-online">Privacy</a> ·
+  <a href="#build-and-contribute">Contribute</a> ·
+  <a href="docs/release-0.2.2.md">Release notes</a>
+</p>
 
-## Reliability invariants
+## A day with Circadiano
 
-- The wake resolver evaluates adjacent plan dates, so a fixed-bedtime plan viewed at 02:00 selects the coming morning rather than skipping a day.
-- The UI and scheduler use the same occurrence resolver and the saved schedule zone.
-- Receiving an occurrence persists and arms the next parent before notification, audio, UI, or user action.
-- A foreground ringing service—not the Activity—owns alarm sound and vibration. Dismiss, Snooze, timeout, or explicit cancellation are the only normal stop paths.
-- Structured persisted occurrence identities distinguish parent and snooze deliveries; repeated snoozes reuse one child identity.
-- Alarm status is derived from capabilities and the persisted armed ledger. Exact-alarm denial is shown as approximate/degraded delivery, never as a simple “On.”
-- Delete Personal Data runs one awaited purge transaction across occurrences, PendingIntents, notifications, work, signals, preferences, caches, widget state, and derived files.
-- Signals older than 30 days are filtered at the DAO and physically pruned at startup, insertion, and low-frequency maintenance.
-- No periodic widget network or bitmap work runs when no Circadiano widget is installed.
+Sunrise shifts through the year. Circadiano calculates solar times on your phone so you can see how much daylight is left and plan meals, exercise, focus and sleep around it.
 
-See [Alarm reliability](docs/alarm-reliability.md), [hardening report](docs/masterful-hardening-report.md), and [test report](docs/test-report.md).
+| | |
+| --- | --- |
+| **Morning** | Open **Today** to see the current solar phase, what comes next and why. Check the actual scheduled wake time and delivery mode in **Alarm Health**. |
+| **Daylight** | Put the Day or UV widget on your home screen. Check the forecast before heading out, or open **Coast** for marine conditions. |
+| **Evening** | Follow twilight, start a fasting timer, record a personal check-in or set a reminder for tomorrow. |
 
-## Product and data boundary
+Light windows are estimates based on solar geometry. They do not measure exposure or establish safe time in the sun. Circadiano is a general wellness tool.
 
-- Kotlin, Jetpack Compose, minSdk 26, target/compile SDK 36.
-- No account, backend, cloud sync, advertising, analytics, Google Play Services, background location, or precise-location request.
-- Local solar/circadian calculations remain useful offline.
-- Approximate foreground location and place search are optional.
-- Settings → Forecast source offers Open-Meteo (default), MET Norway and Offline. The forecast provider sees the device IP address and coordinates rounded to 0.02°. No developer proxy or embedded API key is used.
-- Open-Meteo supports forecast UV, air quality and optional marine data. Forecast and marine refreshes normally reuse three hours of cache. Air quality uses six hours. Manual updates may refresh sooner.
-- MET Norway provides foreground weather and clear-sky UV where available. Widgets use the saved forecast without polling MET Norway. Air quality and Coast are unavailable in this mode.
-- Offline disables forecast and online place requests. The bundled GeoNames city search works in every mode. Online search requires selecting Open-Meteo and explicitly choosing Online on the Location screen.
-- See the [privacy statement](docs/privacy-policy.md) for what each provider receives and stores.
-- Protocol content is opt-in and public builds filter unapproved rules. Missing source content is a visible diagnostic, not an invented or silently empty pack.
-- UVA, UVB, and Vitamin-D-effective times are deterministic modeled geometric windows. Forecast UVI is shown as separate environmental context and does not silently move those named reminder anchors.
-- Circadiano does not diagnose, treat, or infer disease.
+## Try it on Android
 
-## Build and verify
-
-Use JDK 17 and Android SDK/build-tools 36:
+**0.2.2 is in device testing.** The first signed Zapstore release is pending. You can build a separate **Circadiano QA** installation today with JDK 17, Android SDK 36, Build Tools 36.0.0 and an authorized USB device.
 
 ```sh
-./gradlew \
-  :core:test \
-  :app:testPublicDebugUnitTest \
-  :app:lintPublicRelease \
-  :app:assemblePublicDebug \
-  :app:assemblePublicRelease
+git clone https://github.com/mariusschober/Circadiano.git
+cd Circadiano
+adb devices -l
+./gradlew -PisolatedQa=true :app:installPublicDebug
 ```
 
-Generate the checked dependency inventory and CycloneDX SBOM with:
+Connect only the test device. QA uses `com.circadiano.app.public.qa` and keeps its data separate from the public app. If Android reports a signing conflict, preserve the existing install and check its certificate before proceeding.
+
+1. Choose a city from the 34,298 places bundled with the app or allow approximate location.
+2. Open **Settings → Forecast source** and choose your preferred data source.
+3. Add a widget from your launcher. Try a short test alarm while awake and keep your usual alarm enabled during testing.
+
+## Choose what goes online
+
+Astronomy, schedules, city search and personal check-ins work offline. You can change providers at any time.
+
+| Forecast source | What you get | Network behavior |
+| --- | --- | --- |
+| **Open-Meteo** · default | Weather, UV, air quality and optional marine conditions | App and widget refreshes reuse cached forecasts. Online city lookup is a separate opt-in. |
+| **MET Norway** | Weather and clear-sky UV where available | Fetches while the app is open. Widgets reuse the saved forecast. |
+| **Offline** | Local solar times, routines, timers and alarms | Disables forecasts and online city searches. |
+
+Online forecasts send your IP address and coordinates rounded to 0.02° directly to the selected provider. Personal check-ins stay on the device. Read the [privacy draft](docs/privacy-policy.md) and [data credits](THIRD_PARTY_NOTICES.md).
+
+## Build and contribute
+
+Circadiano uses Kotlin and Jetpack Compose. The [core module](core) contains the calculations. The [Android app](app) handles storage, alarms, forecasts, screens and widgets.
 
 ```sh
-./gradlew :app:generateDependencyInventory
+./gradlew -PisolatedQa=true :core:test :app:testPublicDebugUnitTest :app:lintPublicRelease
+./gradlew :app:assemblePublicRelease :app:generateDependencyInventory
 ```
 
-Public and internal flavors keep application IDs `com.circadiano.app.public` and `com.circadiano.app.internal`. The hardened source is versionCode 22/versionName 0.2.2 (plus its flavor suffix). Release APKs produced by this source tree are unsigned unless an owner-controlled signing configuration is supplied outside the repository.
+The release APK is unsigned. See the [Zapstore checklist](docs/zapstore-readiness.md) for signing and publication.
 
-## APK provenance
+Found a bug? [Open an issue](https://github.com/mariusschober/Circadiano/issues/new) with your Android version, device model, steps and expected behavior. For widget issues include the launcher and widget size. Remove personal data and precise locations from screenshots and logs.
 
-The APK under `dist/` is retained as historical evidence. It is version 0.2.0-public, debuggable, and Android-debug signed; it is **not** asserted to be a current distributable release. Other historical APKs differ in version, signing, and protocol contents. Exact hashes and certificate findings are in [the test report](docs/test-report.md).
+[Android design](docs/android-design.md) · [Device test plan](docs/android-review.md) · [Alarm reliability](docs/alarm-reliability.md) · [Dependency inventory](docs/dependencies)
 
-Never install over the owner’s existing app until its installed package name and signing-certificate SHA-256 have been compared with the proposed APK. This hardening pass did not inspect, uninstall, clear, or update a physical device.
+---
 
-## Ownership decisions
-
-Circadiano source code uses the [MIT licence](LICENSE). Data, dependencies and other assets retain their own terms. See [third-party notices](THIRD_PARTY_NOTICES.md) and [asset provenance](ASSET_PROVENANCE.md). The [Zapstore checklist](docs/zapstore-readiness.md) covers signing and remaining owner checks.
+Source code © Marius Schober and contributors, distributed under the [MIT license](LICENSE). Thanks to [GeoNames](https://www.geonames.org/), [Open-Meteo](https://open-meteo.com/) and [MET Norway](https://api.met.no/) for place and forecast data. See [asset provenance](ASSET_PROVENANCE.md) for separate rights and terms.

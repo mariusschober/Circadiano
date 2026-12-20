@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title">
+<title id="title">Circadiano · Follow your local sun</title>
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#111b39"/><stop offset=".62" stop-color="#623e60"/><stop offset="1" stop-color="#fd9568"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#ffbf60" stop-opacity=".8"/><stop offset="1" stop-color="#ff8956" stop-opacity="0"/></radialGradient>
+ <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#463653"/><stop offset="1" stop-color="#131d38"/></linearGradient>
+</defs>
+<rect width="1200" height="260" fill="url(#sky)"/>
+<circle cx="890" cy="210" r="220" fill="url(#halo)"/>
+<g fill="#fff5da"><circle cx="529" cy="59" r="2"/><circle cx="624" cy="140" r="1.5"/><circle cx="751" cy="50" r="1"/><circle cx="1104" cy="81" r="2"/><circle cx="1040" cy="44" r="1"/><circle cx="567" cy="174" r="1"/></g>
+<path d="M578 260 Q890 -136 1202 260" stroke="#ffe2b0" stroke-dasharray="4 9" opacity=".8" fill="none" stroke-width="2"/>
+<circle cx="890" cy="62" r="7" fill="#ffda94"/>
+<circle cx="890" cy="211" r="80" fill="#ffdc92" stroke="#fff1bc" stroke-width="3"/>
+<path fill="#493349" d="M0 220 L106 202 220 225 307 214 520 259H0 M992 260 L1124 205 1200 216V260"/>
+<path fill="#252641" d="M0 237 L89 224 209 260H0 M940 260 L1094 236 1200 199V260"/>
+<path fill="url(#sea)" d="M0 259H1200V340H0z"/>
+<path stroke="#ffb57d" stroke-width="3" stroke-linecap="round" d="M792 260h196m-165 8h126m-97 9h86m-112 10h65m14 0h46m-102 11h72m-42 12h38m-50 13h20"/>
+<g fill="#fff6e6" font-family="DejaVu Sans, sans-serif">
+<text x="68" y="130" font-weight="bold" font-size="75" letter-spacing="-3">Circadiano</text>
+<text x="73" y="179" font-size="29">Follow your local sun</text>
+</g></svg>

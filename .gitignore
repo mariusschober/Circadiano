@@ -21,3 +21,7 @@ design-qa/screenshots/
 *.p12
 *.pem
 *.idsig
+
+# Distribute signed builds through releases only
+*.apk
+*.aab
