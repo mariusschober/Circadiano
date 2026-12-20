@@ -8,7 +8,7 @@ import {
   type LocationSnapshot,
   type RelativeReminder,
 } from '../src/core/models';
-import { CircadianPlanner } from '../src/core/planner';
+import { CircadianPlanner, SleepScheduleMode } from '../src/core/planner';
 import { nextWake, resolveReminder } from '../src/core/reminders';
 import { SolarCalculator } from '../src/core/solar';
 
@@ -95,4 +95,14 @@ describe('ReminderTimeResolver', () => {
       nextWake(now, planForWakeAt(7), true).equals(LocalDate.of(2026, 7, 19).atTime(7, 0).atZone(zone)),
     ).toBe(true);
   });
+});
+
+it('includes the prior plan when a fixed bedtime crosses midnight', () => {
+  const now = LocalDate.of(2026, 7, 18).atTime(2, 0).atZone(zone);
+  const plan = (date: LocalDate) => planner.plan(
+    new SolarCalculator().calculate(date, location),
+    undefined, null, 8, SleepScheduleMode.FIXED_BEDTIME, 0, 22 * 60,
+  );
+  expect(nextWake(now, plan).toString()).toBe(now.withHour(6).toString());
+  expect(nextWake(now, plan, true).toString()).toBe(now.plusDays(1).withHour(6).toString());
 });

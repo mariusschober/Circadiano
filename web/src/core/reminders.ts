@@ -18,14 +18,19 @@ export function nextWake(
   planFor: (date: LocalDate) => CircadianWindows,
   forceNextDay = false,
 ): ZonedDateTime {
-  let date = now.toLocalDate();
-  if (forceNextDay) date = date.plusDays(1);
-  let fire = planFor(date).sleep.end;
-  if (!forceNextDay && !fire.isAfter(now.plusSeconds(45))) {
-    date = date.plusDays(1);
-    fire = planFor(date).sleep.end;
+  // The plan date is the evening for fixed bedtimes and the morning
+  // for sunrise schedules. Filter by wake instant in both cases.
+  const day = now.toLocalDate();
+  const threshold = now.plusSeconds(45);
+  let earliest: ZonedDateTime | undefined;
+  for (const offset of [-1, 0, 1, 2]) {
+    const wake = planFor(day.plusDays(offset)).sleep.end;
+    if (!wake.isAfter(threshold)) continue;
+    if (forceNextDay && !wake.withZoneSameInstant(now.zone()).toLocalDate().isAfter(day)) continue;
+    if (!earliest || wake.isBefore(earliest)) earliest = wake;
   }
-  return fire;
+  if (!earliest) throw new Error('No upcoming wake in adjacent plans');
+  return earliest;
 }
 
 export function resolveReminder(
