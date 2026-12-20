@@ -8,11 +8,16 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -51,7 +56,12 @@ class AlarmActivity : ComponentActivity() {
         setContent {
             CircadianoTheme(ThemePreference.SYSTEM) {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(28.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .safeDrawingPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(28.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -63,19 +73,20 @@ class AlarmActivity : ComponentActivity() {
                     Text(
                         text = label.ifBlank { getString(R.string.alarm_notification_title) },
                         style = MaterialTheme.typography.displaySmall,
+                        color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(vertical = 28.dp),
                     )
                     Button(
                         onClick = { sendAction(snooze = false) },
                         enabled = !handled && occurrenceId.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     ) { Text(getString(R.string.alarm_dismiss)) }
                     OutlinedButton(
                         onClick = { sendAction(snooze = true) },
                         enabled = !handled && occurrenceId.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    ) { Text(getString(R.string.alarm_snooze)) }
+                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 56.dp),
+                    ) { Text(getString(R.string.alarm_snooze), color = MaterialTheme.colorScheme.onBackground) }
                 }
             }
         }

@@ -50,7 +50,9 @@ class RingingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundCompat(placeholderNotification())
+        // System UI may ignore a full-screen intent added to an existing notification.
+        // Post the real alarm under its own ID and never replace live controls with a placeholder.
+        if (activeOccurrenceId == null) startForegroundCompat(placeholderNotification(), PREPARING_ID)
         val action = intent?.action ?: ACTION_SYNC
         val id = intent?.getStringExtra(EXTRA_OCCURRENCE_ID)
         serviceScope.launch {
@@ -123,11 +125,11 @@ class RingingService : Service() {
         startForegroundCompat(ringingNotification(next))
     }
 
-    private fun startForegroundCompat(notification: Notification) {
+    private fun startForegroundCompat(notification: Notification, id: Int = NOTIFICATION_ID) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(id, notification)
         }
     }
 
@@ -183,6 +185,7 @@ class RingingService : Service() {
         private const val ACTION_SNOOZE = "com.circadiano.app.action.SERVICE_SNOOZE"
         private const val ACTION_TIMEOUT = "com.circadiano.app.action.SERVICE_TIMEOUT"
         private const val EXTRA_OCCURRENCE_ID = "occurrence_id"
+        private const val PREPARING_ID = 0x43495242
         private const val NOTIFICATION_ID = 0x43495243
         val MAX_RING_DURATION: Duration = Duration.ofMinutes(20)
 
