@@ -1,7 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_background">#0F1010</color>
     <color name="widget_clock">#F4EADB</color>
     <color name="widget_muted">#C4CFC5</color>
     <color name="widget_button_glow">#26F4EADB</color>
+    <color name="widget_day_start">#202923</color>
+    <color name="widget_day_end">#2E3028</color>
+    <color name="widget_day_accent">#C0DCC6</color>
+    <color name="widget_next_start">#29243C</color>
+    <color name="widget_next_end">#393051</color>
+    <color name="widget_next_accent">#D5BEFF</color>
+    <color name="widget_uv_start">#322717</color>
+    <color name="widget_uv_end">#473420</color>
+    <color name="widget_uv_accent">#FFC882</color>
+    <color name="widget_coast_start">#162B35</color>
+    <color name="widget_coast_end">#1F3947</color>
+    <color name="widget_coast_accent">#99DBF2</color>
+    <color name="widget_signal_start">#234D40</color>
+    <color name="widget_signal_end">#336552</color>
+    <color name="widget_signal_accent">#D1F5D7</color>
+    <color name="widget_rhythm_start">#202923</color>
+    <color name="widget_rhythm_end">#202923</color>
+    <color name="widget_rhythm_accent">#C0DCC6</color>
 </resources>

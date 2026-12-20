@@ -26,7 +26,6 @@ data class InstalledWidgets(val ids: Map<CircadianoWidgetType, IntArray>) {
     val needsWeather: Boolean get() = has(CircadianoWidgetType.NEXT) || has(CircadianoWidgetType.UV) || has(CircadianoWidgetType.PRIMARY)
     val needsMarine: Boolean get() = has(CircadianoWidgetType.COAST)
     val needsRhythmBitmap: Boolean get() = has(CircadianoWidgetType.RHYTHM)
-    val needsCoastBitmap: Boolean get() = has(CircadianoWidgetType.COAST)
     val needsPrimaryBitmap: Boolean get() = has(CircadianoWidgetType.PRIMARY)
     fun has(type: CircadianoWidgetType): Boolean = ids[type]?.isNotEmpty() == true
     fun contains(type: CircadianoWidgetType, id: Int): Boolean = ids[type]?.contains(id) == true

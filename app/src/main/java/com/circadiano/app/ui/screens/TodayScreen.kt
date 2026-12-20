@@ -117,6 +117,8 @@ fun TodayScreen(
     onMorningComplete: () -> Unit = {},
     onMorningSkip: () -> Unit = {},
     onOfferMorningCheckIn: () -> Unit = {},
+    sectionRequest: String? = null,
+    onSectionShown: () -> Unit = {},
     forceOpenSignalSheet: Boolean = false,
     onSignalSheetForcedConsumed: () -> Unit = {},
     onFastingStarted: (Instant?) -> Unit = {},
@@ -128,6 +130,18 @@ fun TodayScreen(
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             android.graphics.BitmapFactory.decodeResource(resources, R.drawable.circadiano_canary_sunrise)
                 ?.asImageBitmap()
+        }
+    }
+    var lightExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(sectionRequest) {
+        if (sectionRequest != null) {
+            val showUv = sectionRequest == "uv"
+            if (showUv) lightExpanded = true
+            // Hero and Next always precede Rhythm. Weather and check-in are optional rows.
+            val rhythm = 2 + (if (state.preferences.forecastProvider != ForecastProvider.OFFLINE) 1 else 0) +
+                (if (state.needsMorningCheckIn) 1 else 0)
+            scroll.scrollToItem(if (showUv) rhythm + 1 else rhythm)
+            onSectionShown()
         }
     }
     var showSignals by remember { mutableStateOf(false) }
@@ -171,7 +185,7 @@ fun TodayScreen(
                     RhythmBlock(state, onDayDetails)
                 }
             }
-            item("light") { TodaySection { SpectralBlock(state) } }
+            item("light") { TodaySection { SpectralBlock(state, lightExpanded) { lightExpanded = !lightExpanded } } }
             item("eating") { TodaySection { HomeEatingCard(state, onFasting) } }
             if (state.preferences.forecastProvider.allowsMarine) item("coast") {
                 TodaySection {
@@ -494,8 +508,7 @@ private fun WeatherStrip(state: CircadianoUiState, onRefresh: () -> Unit) {
 }
 
 @Composable
-private fun SpectralBlock(state: CircadianoUiState) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+private fun SpectralBlock(state: CircadianoUiState, expanded: Boolean, onToggle: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
@@ -503,7 +516,7 @@ private fun SpectralBlock(state: CircadianoUiState) {
     ) {
         Column(Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
             Row(
-                Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(vertical = 5.dp),
+                Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {

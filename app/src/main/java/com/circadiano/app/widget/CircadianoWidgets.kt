@@ -31,6 +31,11 @@ import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.height
+import androidx.glance.layout.Row
+import androidx.glance.layout.width
+import androidx.glance.layout.size
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.unit.ColorProvider as Palette
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -38,14 +43,15 @@ import androidx.glance.text.TextStyle
 import com.circadiano.app.MainActivity
 import com.circadiano.app.R
 import com.circadiano.app.data.BackgroundWidgetWork
-import java.io.File
 
-private val Sand = Color(0xFFF5EEDC)
-private val Night = Color(0xFF171817)
-private val Moon = Color(0xFFF4EADB)
-private val Violet = Color(0xFFE7D5FF)
-private val Moss = Color(0xFFBFE9DA)
-private val Scrim = Color(0xB80A0B0B)
+private val ink = ColorProvider(Color(0xFF202C28), Color(0xFFF9F4E9))
+private val secondary = ColorProvider(Color(0xFF46544F), Color(0xFFD3DCD7))
+private val plum = ColorProvider(Color(0xFF624A8A), Color(0xFFDBC9FF))
+private val amber = ColorProvider(Color(0xFF8A420B), Color(0xFFFFCF85))
+private val sea = ColorProvider(Color(0xFF16647A), Color(0xFF9CDFF1))
+private val moss = ColorProvider(Color(0xFF335B4A), Color(0xFFC1E2CA))
+private val pearl = ColorProvider(Color.White, Color.White)
+private val mint = ColorProvider(Color(0xFFD1F5D7), Color(0xFFD1F5D7))
 
 object WidgetIntents {
     const val EXTRA_OPEN_SIGNAL = "open_signal_sheet"
@@ -54,91 +60,136 @@ object WidgetIntents {
     fun launch(context: Context, openSignal: Boolean = false, route: String? = null): Intent =
         Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            // PendingIntent equality ignores extras. Give each destination a stable identity.
+            action = "com.circadiano.app.WIDGET." + if (openSignal) "signal" else (route ?: "today")
             if (openSignal) putExtra(EXTRA_OPEN_SIGNAL, true)
             if (!openSignal) putExtra(EXTRA_OPEN_ROUTE, route ?: "today")
         }
 }
 
-private fun isSystemDark(context: Context): Boolean =
-    context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+@Composable
+private fun snapshot(context: Context, initial: WidgetSnapshot): WidgetSnapshot =
+    remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
 
-private fun themePath(dark: String?, light: String?, isDark: Boolean): String? =
-    if (isDark) dark ?: light else light ?: dark
+@Composable
+private fun WidgetText(value: String, size: Int, color: Palette = ink, bold: Boolean = false, lines: Int = 1) {
+    Text(
+        value,
+        style = TextStyle(
+            color = color, fontSize = size.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+        ),
+        maxLines = lines,
+    )
+}
+
+@Composable
+private fun WidgetCard(surface: Int, intent: Intent, content: @Composable (Boolean, Boolean) -> Unit) {
+    val size = LocalSize.current
+    val scale = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val short = size.height.value / scale < 72
+    val narrow = size.width.value / scale < 208
+    Box(
+        modifier = GlanceModifier.fillMaxSize()
+            .background(ImageProvider(surface), ContentScale.FillBounds)
+            .clickable(actionStartActivity(intent))
+            .padding(horizontal = if (short) 9.dp else if (narrow) 12.dp else 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) { content(short, narrow) }
+}
+
+@Composable
+private fun WidgetHeading(label: String, color: Palette, icon: Int) {
+    Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = GlanceModifier.defaultWeight(),
+            style = TextStyle(color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp), maxLines = 1)
+        Image(ImageProvider(icon), null, modifier = GlanceModifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun ProviderLink(source: String, link: String) {
+    Text(source, style = TextStyle(color = secondary, fontSize = 11.sp), maxLines = 1,
+        modifier = GlanceModifier.clickable(actionStartActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)))))
+}
 
 class NextActionWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
-
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetStateStore.read(context)
-        val label = context.getString(R.string.widget_label_next)
         provideContent {
-            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
-            HeroCard(
-                context = context,
-                label = label,
-                title = snapshot.nextTitle,
-                subtitle = snapshot.phaseLine,
-                accent = Violet,
-            )
+            val state = snapshot(context, initial)
+            WidgetCard(R.drawable.widget_next_surface, WidgetIntents.launch(context, route = "day")) { short, narrow ->
+                val title = when (state.nextTitle) {
+                    "Eating window is open" -> "Eating window"
+                    "Open Circadiano" -> "Open app"
+                    else -> state.nextTitle
+                }
+                if (short) {
+                    val compact = if (title == "Eating window" && LocalContext.current.resources.configuration.fontScale > 1.15f) "Eating" else title
+                    WidgetText(compact, if (narrow) 12 else 15, plum, true, 2)
+                } else Column {
+                    WidgetHeading(context.getString(R.string.widget_label_next), plum, R.drawable.widget_next_icon)
+                    Spacer(GlanceModifier.height(3.dp))
+                    WidgetText(if (narrow) title else state.nextTitle, if (narrow) 15 else 20, bold = true, lines = if (narrow) 2 else 1)
+                    if (!narrow || LocalSize.current.height >= 115.dp) {
+                        Spacer(GlanceModifier.height(3.dp))
+                        WidgetText(state.nextWindowLine.takeUnless { it == "—" } ?: state.phaseLine, 12, secondary)
+                    }
+                }
+            }
         }
     }
 }
 
 class UvIndexWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
-
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetStateStore.read(context)
-        val fallback = context.getString(R.string.widget_forecast)
         provideContent {
-            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
-            HeroCard(
-                context = context,
-                label = if (snapshot.provider == "MET Norway") "CLEAR-SKY UV" else context.getString(R.string.widget_label_uv_index),
-                title = if (snapshot.provider == "Offline") "Offline" else snapshot.uvCurrent,
-                subtitle = if (snapshot.provider == "Offline") null else snapshot.uvPeak.ifBlank { fallback },
-                source = snapshot.provider,
-                accent = Violet,
-                largeTitle = true,
-            )
+            val state = snapshot(context, initial)
+            val met = state.provider == "MET Norway"
+            val offline = state.provider == "Offline"
+            val value = if (offline) "Offline" else state.uvCurrent
+            WidgetCard(R.drawable.widget_uv_surface, WidgetIntents.launch(context, route = if (offline) "settings" else "uv")) { short, narrow ->
+                if (short) {
+                    WidgetText(if (met) "Clear UV $value" else "UV  $value", if (narrow) 13 else 16, amber, true)
+                } else Column {
+                    WidgetHeading(if (met) "CLEAR-SKY UV" else context.getString(R.string.widget_label_uv_index), amber, R.drawable.widget_uv_icon)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        WidgetText(value, if (offline) 19 else if (narrow) 23 else 30, bold = true)
+                        if (!narrow && state.uvPeak.isNotBlank()) {
+                            Spacer(GlanceModifier.width(14.dp))
+                            WidgetText(state.uvPeak.replaceFirstChar(Char::uppercase), 14, amber, true)
+                        }
+                    }
+                    if (offline) WidgetText("Choose a forecast source", 12, secondary)
+                    else if (state.provider.isNotBlank()) {
+                        ProviderLink(state.provider, if (met) "https://www.met.no/en" else "https://open-meteo.com/")
+                    }
+                }
+            }
         }
     }
 }
 
 class RhythmWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetStateStore.read(context)
-        val rhythmDescription = context.getString(R.string.widget_rhythm_content_description)
-        val label = context.getString(R.string.widget_label_today_rhythm)
-        val openApp = context.getString(R.string.widget_open_app)
         provideContent {
-            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
-            val path = snapshot.rhythmImagePath
-            val isDark = isSystemDark(LocalContext.current)
-            val rhythmBmp = themePath(snapshot.rhythmImageDarkPath, path, isDark)
-                ?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
-            if (rhythmBmp != null) {
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxSize()
-                        .background(ColorProvider(Sand, Night))
-                        .clickable(actionStartActivity(WidgetIntents.launch(context))),
-                ) {
-                    Image(
-                        provider = ImageProvider(rhythmBmp),
-                        contentDescription = rhythmDescription,
-                        modifier = GlanceModifier.fillMaxSize().padding(6.dp),
-                        contentScale = ContentScale.Fit,
-                    )
+            val state = snapshot(context, initial)
+            val dark = LocalContext.current.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val path = if (dark) state.rhythmImageDarkPath else state.rhythmImagePath
+            val chart = remember(path, state.renderedAtMillis) { path?.let(BitmapFactory::decodeFile) }
+            WidgetCard(R.drawable.widget_rhythm_surface, WidgetIntents.launch(context, route = "rhythm")) { short, _ ->
+                Column(modifier = GlanceModifier.fillMaxSize().padding(vertical = 8.dp)) {
+                    if (!short) WidgetHeading(context.getString(R.string.widget_label_today_rhythm), moss, R.drawable.widget_rhythm_icon)
+                    if (chart != null) {
+                        Image(ImageProvider(chart), state.rhythmDescription, contentScale = ContentScale.Fit,
+                            modifier = GlanceModifier.fillMaxWidth().defaultWeight())
+                    } else WidgetText("Open Circadiano to see your day", 14, secondary)
                 }
-            } else {
-                HeroCard(
-                    context = context,
-                    label = label,
-                    title = snapshot.phaseLine,
-                    subtitle = openApp,
-                    accent = Moss,
-                )
             }
         }
     }
@@ -146,54 +197,31 @@ class RhythmWidget : GlanceAppWidget() {
 
 class CoastWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
-
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val initial = WidgetStateStore.read(context)
-        val coastDescription = context.getString(R.string.widget_coast_content_description)
-        val label = context.getString(R.string.widget_label_coast)
-        val nearSea = context.getString(R.string.widget_near_sea_only)
-        val nearSeaDetail = context.getString(R.string.widget_near_sea_detail)
         provideContent {
-            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
-            val path = snapshot.coastImagePath
-            val isDark = isSystemDark(LocalContext.current)
-            val coastBmp = if (snapshot.coastAvailable) {
-                themePath(snapshot.coastImageDarkPath, path, isDark)
-                    ?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
-            } else {
-                null
-            }
-            if (coastBmp != null) {
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxSize()
-                        .background(ColorProvider(Sand, Night))
-                        .clickable(actionStartActivity(WidgetIntents.launch(context, route = "coast"))),
-                    contentAlignment = Alignment.TopEnd,
-                ) {
-                    Image(
-                        provider = ImageProvider(coastBmp),
-                        contentDescription = coastDescription,
-                        modifier = GlanceModifier.fillMaxSize().padding(4.dp),
-                        contentScale = ContentScale.Fit,
-                    )
-                    Text(
-                        "Open-Meteo",
-                        style = TextStyle(color = ColorProvider(Color(0xFF435348), Moon), fontSize = 10.sp),
-                        modifier = GlanceModifier.padding(4.dp).clickable(actionStartActivity(
-                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://open-meteo.com/en/docs/marine-weather-api")),
-                        )),
-                    )
+            val state = snapshot(context, initial)
+            val supported = state.provider == "Open-Meteo"
+            val tide = state.nextTide.ifBlank { state.coastTrend.takeUnless { it == "Unknown" }.orEmpty().ifBlank { "Sea conditions" } }
+            WidgetCard(R.drawable.widget_coast_surface, WidgetIntents.launch(context, route = "coast")) { short, narrow ->
+                val title = when {
+                    !supported -> "Enable Open-Meteo"
+                    !state.coastAvailable -> "Check the coast"
+                    else -> tide
                 }
-            } else {
-                HeroCard(
-                    context = context,
-                    label = label,
-                    title = if (snapshot.provider == "Open-Meteo") nearSea else "Coast uses Open-Meteo",
-                    subtitle = if (snapshot.provider == "Open-Meteo") nearSeaDetail else "Choose a forecast source in Settings",
-                    accent = Moss,
-                    route = "coast",
-                )
+                if (short) WidgetText(title, 14, sea, true)
+                else Column {
+                    WidgetHeading(context.getString(R.string.widget_label_coast), sea, R.drawable.widget_coast_icon)
+                    WidgetText(title, if (narrow) 15 else 21, bold = true, lines = if (narrow) 2 else 1)
+                    if (supported && state.coastAvailable) {
+                        val seaLine = "Sea ${state.coastSea}   ·   Waves ${state.coastWaves}"
+                        WidgetText(seaLine, if (narrow) 11 else 14, secondary)
+                        if (LocalSize.current.height >= 128.dp) Spacer(GlanceModifier.height(6.dp))
+                        ProviderLink("Open-Meteo", "https://open-meteo.com/en/docs/marine-weather-api")
+                    } else {
+                        WidgetText(if (supported) "Available near the sea" else "Forecast settings  ›", 12, secondary)
+                    }
+                }
             }
         }
     }
@@ -201,101 +229,23 @@ class CoastWidget : GlanceAppWidget() {
 
 class SignalWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
-
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val label = context.getString(R.string.widget_label_signal)
         val title = context.getString(R.string.widget_add_signal)
-        val subtitle = context.getString(R.string.widget_log_signal_detail)
+        val detail = context.getString(R.string.widget_log_signal_detail)
         provideContent {
-            HeroCard(
-                context = context,
-                label = label,
-                title = title,
-                subtitle = subtitle,
-                accent = Violet,
-                openSignal = true,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HeroCard(
-    context: Context,
-    label: String,
-    title: String,
-    subtitle: String?,
-    accent: Color,
-    source: String = "",
-    largeTitle: Boolean = false,
-    openSignal: Boolean = false,
-    route: String? = null,
-) {
-    val size = LocalSize.current
-    val scale = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
-    val short = size.height.value / scale < 76
-    val narrow = size.width < 200.dp
-    val muted = ColorProvider(Color(0xFFE5E9E4), Color(0xFFE5E9E4))
-    Box(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .clickable(actionStartActivity(WidgetIntents.launch(context, openSignal = openSignal, route = route))),
-    ) {
-        Image(
-            provider = ImageProvider(R.drawable.circadiano_canary_sunrise),
-            contentDescription = null,
-            modifier = GlanceModifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-        )
-        Box(modifier = GlanceModifier.fillMaxSize().background(Scrim)) {}
-        Column(
-            modifier = GlanceModifier.fillMaxSize().padding(horizontal = if (short || narrow) 6.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (short) {
-                val summary = when {
-                    source == "Offline" -> "UV offline"
-                    source == "MET Norway" -> "Clear UV $title"
-                    largeTitle -> "UV $title"
-                    else -> title
+            val compactText = LocalContext.current.resources.configuration.fontScale > 1.15f && LocalSize.current.width < 160.dp
+            WidgetCard(R.drawable.widget_signal_surface, WidgetIntents.launch(context, openSignal = true)) { short, narrow ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!compactText) {
+                        Image(ImageProvider(R.drawable.widget_signal_icon), null,
+                            modifier = GlanceModifier.size(if (short || narrow) 18.dp else 36.dp))
+                        Spacer(GlanceModifier.width(if (narrow) 5.dp else 12.dp))
+                    }
+                    Column {
+                        WidgetText(if (compactText) "Check in" else title, if (narrow) 12 else 19, pearl, true)
+                        if (!short && !narrow) WidgetText(detail, 13, mint)
+                    }
                 }
-                Text(
-                    text = summary,
-                    style = TextStyle(color = ColorProvider(Moon, Moon), fontSize = if (narrow) 11.sp else 12.sp, fontWeight = FontWeight.Bold),
-                    maxLines = if (size.height.value / scale >= 36) 2 else 1,
-                )
-                return@Column
-            }
-            Text(
-                text = label,
-                style = TextStyle(
-                    color = ColorProvider(accent, accent),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-            )
-            Spacer(GlanceModifier.height(4.dp))
-            Text(
-                text = title,
-                style = TextStyle(
-                    color = ColorProvider(Moon, Moon),
-                    fontSize = if (largeTitle) 22.sp else if (narrow) 14.sp else 16.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                maxLines = if (narrow) 2 else 1,
-            )
-            if (source == "Open-Meteo" || source == "MET Norway") {
-                val url = if (source == "Open-Meteo") "https://open-meteo.com/" else "https://www.met.no/en"
-                Text(source, style = TextStyle(color = muted, fontSize = 11.sp),
-                    modifier = GlanceModifier.clickable(actionStartActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))))
-            }
-            if (!subtitle.isNullOrBlank() && size.height.value / scale >= (if (largeTitle || narrow) 110 else 90)) {
-                Spacer(GlanceModifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    style = TextStyle(color = muted, fontSize = 12.sp),
-                    maxLines = 1,
-                )
             }
         }
     }

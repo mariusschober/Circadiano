@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Glance indexes receivers by widget class. Keep all five runtime names distinct.
+set -euo pipefail
+mapping=${1:-app/build/outputs/mapping/publicRelease/mapping.txt}
+for name in NextAction UvIndex Rhythm Coast Signal; do
+    type="com.circadiano.app.widget.${name}Widget"
+    grep -Fxq "$type -> $type:" "$mapping" || {
+        echo "Missing or renamed Glance class: $type" >&2
+        exit 1
+    }
+done

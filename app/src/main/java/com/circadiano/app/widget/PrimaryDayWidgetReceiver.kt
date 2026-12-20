@@ -106,14 +106,32 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_primary)
             views.setImageViewBitmap(R.id.primary_image, bitmap)
+            views.setContentDescription(R.id.primary_image, snapshot.dayDescription)
             views.setTextViewText(R.id.fallback_label, snapshot.nextTitle.ifBlank { context.getString(R.string.widget_tap_to_open) })
             views.setTextViewText(R.id.window_label, snapshot.nextWindowLine)
-            val aqi = snapshot.airQuality.takeIf { it.isNotBlank() }?.let { "AQI $it" }
+            views.setOnClickPendingIntent(R.id.fallback_label, PendingIntent.getActivity(
+                context, 11000 + widgetId, WidgetIntents.launch(context, route = "day"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+            val aqi = snapshot.airQuality.takeIf { it.isNotBlank() }?.let { "EAQI $it" }
             val openMeteo = snapshot.provider == "Open-Meteo"
             val uvLabel = if (snapshot.provider == "MET Norway") "Clear-sky UV" else "UV"
             val conditions = if (snapshot.provider == "Offline") listOf(snapshot.phaseLine)
                 else listOfNotNull(snapshot.temperature, "$uvLabel ${snapshot.uvCurrent}", aqi)
-            views.setTextViewText(R.id.conditions, conditions.joinToString(" · "))
+            val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(widgetId)
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val scale = context.resources.configuration.fontScale
+            val tight = width in 1..299 || scale > 1.15f
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+            val textOnly = scale > 1.15f && height in 1..220 && snapshot.dayDescription.isNotBlank()
+            views.setViewVisibility(R.id.primary_image, if (textOnly || bitmap == null) android.view.View.GONE else android.view.View.VISIBLE)
+            views.setViewVisibility(R.id.solar_summary, if (textOnly) android.view.View.VISIBLE else android.view.View.GONE)
+            views.setTextViewText(R.id.solar_summary, snapshot.dayDescription.replace(", ", "\n"))
+            views.setViewVisibility(R.id.window_label, if (textOnly) android.view.View.GONE else android.view.View.VISIBLE)
+            val summary = if (tight && openMeteo && aqi != null) {
+                "${conditions.dropLast(1).joinToString(" · ")}\n$aqi"
+            } else conditions.joinToString(" · ")
+            views.setTextViewText(R.id.conditions, summary)
             val zone = runCatching { ZoneId.of(snapshot.timeZoneId ?: ZoneId.systemDefault().id) }
                 .getOrElse { ZoneId.systemDefault() }
             views.setString(R.id.clock, "setTimeZone", zone.id)
@@ -129,7 +147,8 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
             }
             val credit = if (openMeteo && aqi != null) "Open-Meteo · CAMS ENSEMBLE"
                 else snapshot.provider.takeIf { it.isNotBlank() }
-            views.setTextViewText(R.id.updated_label, listOfNotNull(credit, dataLabel ?: renderLabel).joinToString(" · "))
+            val footer = listOfNotNull(credit, dataLabel ?: renderLabel).joinToString(if (textOnly) "\n" else " · ")
+            views.setTextViewText(R.id.updated_label, footer)
             views.setOnClickPendingIntent(R.id.day_root, openApp(context, widgetId))
             views.setOnClickPendingIntent(R.id.refresh_button,
                 if (openMeteo) refreshPending(context, widgetId) else openApp(context, widgetId))
@@ -137,7 +156,7 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
                 if (openMeteo) R.string.widget_refresh else R.string.widget_open_app))
             views.setViewVisibility(R.id.refresh_button, if (openMeteo) android.view.View.VISIBLE else android.view.View.GONE)
             views.setViewVisibility(R.id.conditions,
-                if (snapshot.provider == "Offline") android.view.View.GONE else android.view.View.VISIBLE)
+                if (snapshot.provider.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
             views.setOnClickPendingIntent(R.id.updated_label, openApp(context, widgetId))
             if (snapshot.provider == "Open-Meteo" || snapshot.provider == "MET Norway") {
                 val url = if (openMeteo) "https://open-meteo.com/" else "https://www.met.no/en"

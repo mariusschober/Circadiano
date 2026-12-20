@@ -7,6 +7,9 @@ import androidx.glance.appwidget.updateAll
 import com.circadiano.app.R
 import com.circadiano.app.ui.CircadianoUiState
 import com.circadiano.app.ui.DisplayUnits
+import com.circadiano.core.model.TideExtremum
+import com.circadiano.core.model.TideKind
+import java.time.ZonedDateTime
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
@@ -19,9 +22,17 @@ import java.util.Locale
 
 object CircadianoWidgetUpdater {
     private const val PREFS = "circadiano_widget_persist"
-    private const val KEY_FINGERPRINT = "render_fingerprint_v3"
+    private const val KEY_FINGERPRINT = "render_fingerprint_v4"
     private const val KEY_LAST_REPAINT_AT = "last_repaint_at"
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
+
+    internal fun nextTideLabel(events: List<TideExtremum>, now: ZonedDateTime): String {
+        val next = events.filter { it.at.isAfter(now) }.minByOrNull { it.at } ?: return ""
+        val at = next.at.withZoneSameInstant(now.zone)
+        val label = if (next.kind == TideKind.HIGH) "High" else "Low"
+        val day = if (at.toLocalDate() == now.toLocalDate()) "" else at.format(DateTimeFormatter.ofPattern("EEE "))
+        return "$label tide · $day${at.format(clock)}"
+    }
 
     suspend fun updateInstalled(
         context: Context,
@@ -29,7 +40,7 @@ object CircadianoWidgetUpdater {
         installed: InstalledWidgets = AndroidWidgetInventory(context).installed(),
         forcePng: Boolean = false,
     ) {
-        if (!installed.any) return
+        if (!installed.needsPeriodicUpdate) return
         val appContext = context.applicationContext
         val unavailable = appContext.getString(R.string.value_unavailable)
         val next = state.recommendation?.displayTitle
@@ -46,19 +57,19 @@ object CircadianoWidgetUpdater {
 
         val dir = File(appContext.filesDir, "widgets").apply { mkdirs() }
         val files = RenderFiles(dir)
-        val primarySize = renderSize(appContext, installed.ids[CircadianoWidgetType.PRIMARY] ?: intArrayOf(), 1080, 540)
+        val primarySize = renderSize(appContext, installed.ids[CircadianoWidgetType.PRIMARY] ?: intArrayOf(), 1080, 300)
         val rhythmSize = renderSize(appContext, installed.ids[CircadianoWidgetType.RHYTHM] ?: intArrayOf(), 1080, 460)
-        val coastSize = renderSize(appContext, installed.ids[CircadianoWidgetType.COAST] ?: intArrayOf(), 900, 280)
-        val fingerprint = WidgetRenderFingerprint.compute(state, installed, primarySize, rhythmSize, coastSize)
+        val fingerprint = if (installed.needsPrimaryBitmap || installed.needsRhythmBitmap) {
+            WidgetRenderFingerprint.compute(state, installed, primarySize, rhythmSize)
+        } else null
         val persistent = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val requiredFilesExist = (!installed.needsPrimaryBitmap || files.primary.all(File::exists)) &&
-            (!installed.needsRhythmBitmap || files.rhythm.all(File::exists)) &&
-            (!installed.needsCoastBitmap || !state.coastAvailable || files.coast.all(File::exists))
+            (!installed.needsRhythmBitmap || files.rhythm.all(File::exists))
         val redraw = forcePng || !requiredFilesExist || persistent.getString(KEY_FINGERPRINT, null) != fingerprint
         val errors = mutableListOf<Exception>()
         var repaintAt = persistent.getLong(KEY_LAST_REPAINT_AT, 0L).takeIf { it > 0L }
 
-        if (redraw) {
+        if (redraw && fingerprint != null) {
             val renderedAt = System.currentTimeMillis()
             if (installed.needsRhythmBitmap) {
                 render(errors, files.rhythmLight) {
@@ -69,19 +80,11 @@ object CircadianoWidgetUpdater {
                 }
             }
             if (installed.needsPrimaryBitmap) {
-                fun chart(palette: WidgetRailRenderer.WidgetPalette) = WidgetRailRenderer.renderRhythm(
-                    state.windows, state.now, palette, primarySize.width, primarySize.height, state.spectral.dEffective,
+                fun chart(palette: WidgetRailRenderer.WidgetPalette) = WidgetRailRenderer.renderDay(
+                    state.solar, state.now, palette, primarySize.width, primarySize.height,
                 )
                 render(errors, files.primaryLight) { chart(WidgetRailRenderer.light) }
                 render(errors, files.primaryDark) { chart(WidgetRailRenderer.dark) }
-            }
-            if (installed.needsCoastBitmap && state.coastAvailable && state.marine != null) {
-                render(errors, files.coastLight) {
-                    WidgetRailRenderer.renderCoast(state.marine, state.solar, state.now, width = coastSize.width, height = coastSize.height)
-                }
-                render(errors, files.coastDark) {
-                    WidgetRailRenderer.renderCoast(state.marine, state.solar, state.now, WidgetRailRenderer.dark, coastSize.width, coastSize.height)
-                }
             }
             if (errors.isEmpty()) {
                 persistent.edit().putString(KEY_FINGERPRINT, fingerprint).putLong(KEY_LAST_REPAINT_AT, renderedAt).commit()
@@ -89,11 +92,10 @@ object CircadianoWidgetUpdater {
             }
         }
 
-        removeOrphans(files, installed, state.coastAvailable)
+        removeOrphans(files, installed)
         val marine = state.marine
-        val coastAvailable = installed.needsCoastBitmap && state.coastAvailable && marine != null
-        // The primary widget is the only current timestamp consumer and displays weather, so it
-        // must never label a newer Coast fetch as the freshness of its weather values.
+        val coast = marine?.takeIf { installed.needsMarine && state.coastAvailable }
+        // A marine refresh must never advance the displayed weather timestamp.
         val dataFetchedAt = when {
             installed.needsPrimaryBitmap -> state.weather?.fetchedAt
             installed.needsWeather -> state.weather?.fetchedAt
@@ -104,6 +106,15 @@ object CircadianoWidgetUpdater {
             appContext,
             WidgetSnapshot(
                 nextTitle = next,
+                dayDescription = listOfNotNull(
+                    state.solar.sunrise?.let { "Sunrise ${it.format(clock)}" },
+                    state.solar.sunset?.let { "Sunset ${it.format(clock)}" },
+                ).joinToString(", ").ifBlank { state.phaseName },
+                rhythmDescription = with(state.windows) {
+                    listOf(eating, focusMorning, focusAfternoon, workoutMorning, workoutAfternoon, windDown, sleep)
+                        .joinToString(", ") { "${it.label} ${it.start.format(clock)} to ${it.end.format(clock)}" }
+                },
+                nextTide = coast?.let { nextTideLabel(it.tideExtrema, state.now) }.orEmpty(),
                 uvCurrent = uvCurrent,
                 provider = state.preferences.forecastProvider.label,
                 airQuality = state.weather?.airQualityIndex?.toString().orEmpty(),
@@ -113,15 +124,13 @@ object CircadianoWidgetUpdater {
                 nextWindowLine = state.nextWindowEvent?.let {
                     appContext.getString(R.string.widget_next_window_line, it.at.format(clock), it.label, it.kind)
                 } ?: unavailable,
-                coastAvailable = coastAvailable,
+                coastAvailable = coast != null,
                 coastSea = marine?.seaSurfaceTemperatureC?.let(DisplayUnits::temperature) ?: unavailable,
                 coastWaves = marine?.significantWaveHeightM?.let(DisplayUnits::waveHeight) ?: unavailable,
                 coastTrend = marine?.seaLevelTrend?.name?.lowercase()?.replaceFirstChar(Char::uppercase).orEmpty(),
                 rhythmImagePath = files.rhythmLight.absolutePath.takeIf { installed.needsRhythmBitmap && files.rhythmLight.exists() },
-                coastImagePath = files.coastLight.absolutePath.takeIf { coastAvailable && files.coastLight.exists() },
                 primaryImagePath = files.primaryLight.absolutePath.takeIf { installed.needsPrimaryBitmap && files.primaryLight.exists() },
                 rhythmImageDarkPath = files.rhythmDark.absolutePath.takeIf { installed.needsRhythmBitmap && files.rhythmDark.exists() },
-                coastImageDarkPath = files.coastDark.absolutePath.takeIf { coastAvailable && files.coastDark.exists() },
                 primaryImageDarkPath = files.primaryDark.absolutePath.takeIf { installed.needsPrimaryBitmap && files.primaryDark.exists() },
                 timeZoneId = state.now.zone.id,
                 renderedAtMillis = repaintAt,
@@ -202,13 +211,11 @@ object CircadianoWidgetUpdater {
         return chartSize((maxWidth * density).toInt(), defaultWidth, defaultHeight)
     }
 
-    private fun removeOrphans(files: RenderFiles, installed: InstalledWidgets, coastAvailable: Boolean) {
+    private fun removeOrphans(files: RenderFiles, installed: InstalledWidgets) {
         if (!installed.needsRhythmBitmap) files.rhythm.forEach(File::delete)
         if (!installed.needsPrimaryBitmap) files.primary.forEach(File::delete)
-        if (!installed.needsCoastBitmap || !coastAvailable) files.coast.forEach(File::delete)
         val allowed = (if (installed.needsRhythmBitmap) files.rhythm else emptyList()) +
-            (if (installed.needsPrimaryBitmap) files.primary else emptyList()) +
-            (if (installed.needsCoastBitmap && coastAvailable) files.coast else emptyList())
+            (if (installed.needsPrimaryBitmap) files.primary else emptyList())
         files.dir.listFiles()?.filterNot { it in allowed }?.forEach(File::delete)
     }
 }
@@ -226,7 +233,6 @@ object WidgetRenderFingerprint {
         installed: InstalledWidgets,
         primary: RenderSize,
         rhythm: RenderSize,
-        coast: RenderSize,
     ): String {
         return compute(
             WidgetFingerprintInputs(
@@ -240,7 +246,7 @@ object WidgetRenderFingerprint {
                 fetchedAt = "${state.weather?.fetchedAt}|${state.weather?.airQualityFetchedAt}|${state.marine?.fetchedAt}",
                 latestSignalAt = state.signals.maxOfOrNull { it.recordedAt }?.toString(),
                 widgets = installed.ids.mapValues { it.value.sorted() }.toString(),
-                dimensions = "$primary|$rhythm|$coast",
+                dimensions = "$primary|$rhythm",
             ),
         )
     }
@@ -270,12 +276,9 @@ internal data class WidgetFingerprintInputs(
 private data class RenderFiles(val dir: File) {
     val rhythmLight = File(dir, "rhythm.png")
     val rhythmDark = File(dir, "rhythm_dark.png")
-    val coastLight = File(dir, "coast.png")
-    val coastDark = File(dir, "coast_dark.png")
     val primaryLight = File(dir, "primary.png")
     val primaryDark = File(dir, "primary_dark.png")
     val rhythm = listOf(rhythmLight, rhythmDark)
-    val coast = listOf(coastLight, coastDark)
     val primary = listOf(primaryLight, primaryDark)
 }
 

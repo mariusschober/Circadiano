@@ -44,6 +44,7 @@ fun CircadianoApp(
     val settingsScroll = androidx.compose.foundation.rememberScrollState()
     var route by rememberSaveable { mutableStateOf(Routes.Today) }
     var backStack by rememberSaveable { mutableStateOf(listOf(Routes.Today)) }
+    var sectionRequest by rememberSaveable { mutableStateOf<String?>(null) }
     var forceSignalSheet by rememberSaveable { mutableStateOf(false) }
 
     fun navigate(destination: String) {
@@ -71,7 +72,18 @@ fun CircadianoApp(
         when (requested) {
             "coast" -> {
                 if (!state.preferencesLoaded) return@LaunchedEffect
+                if (!state.preferences.forecastProvider.allowsMarine) settingsScroll.scrollTo(0)
                 navigate(if (state.preferences.forecastProvider.allowsMarine) Routes.Coast else Routes.Settings)
+            }
+            "uv", "rhythm" -> {
+                if (!state.preferencesLoaded) return@LaunchedEffect
+                backStack = listOf(Routes.Today)
+                route = Routes.Today
+                sectionRequest = requested
+            }
+            "settings" -> {
+                settingsScroll.scrollTo(0)
+                navigate(Routes.Settings)
             }
             "day" -> navigate(Routes.Day)
             "fasting" -> navigate(Routes.Fasting)
@@ -106,6 +118,8 @@ fun CircadianoApp(
             when (currentRoute) {
             Routes.Today -> TodayScreen(
                 scroll = todayScroll,
+                sectionRequest = sectionRequest,
+                onSectionShown = { sectionRequest = null },
                 state = state,
                 onDayDetails = { navigate(Routes.Day) },
                 onFasting = { navigate(Routes.Fasting) },

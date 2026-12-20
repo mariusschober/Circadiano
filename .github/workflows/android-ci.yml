@@ -27,6 +27,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test, lint, assemble, and inventory
         run: ./gradlew --no-daemon -PisolatedQa=true :app:assemblePublicDebugAndroidTest :core:test :app:testPublicDebugUnitTest :app:lintPublicRelease :app:assemblePublicRelease :app:generateDependencyInventory
+      - name: Verify distinct Glance widget classes after shrinking
+        run: scripts/check-widget-classes
       - name: Record artifact metadata
         if: always()
         run: |

@@ -19,6 +19,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val Context.widgetStore by preferencesDataStore("circadiano_widgets")
 
 object WidgetStateStore {
+    private val nextTide = stringPreferencesKey("nextTide")
+    private val dayDescription = stringPreferencesKey("dayDescription")
+    private val rhythmDescription = stringPreferencesKey("rhythmDescription")
     private val nextTitle = stringPreferencesKey("next_title")
     private val uvCurrent = stringPreferencesKey("uv_current")
     private val provider = stringPreferencesKey("provider")
@@ -32,10 +35,8 @@ object WidgetStateStore {
     private val coastWaves = stringPreferencesKey("coast_waves")
     private val coastTrend = stringPreferencesKey("coast_trend")
     private val rhythmPath = stringPreferencesKey("rhythm_path")
-    private val coastPath = stringPreferencesKey("coast_path")
     private val primaryPath = stringPreferencesKey("primary_path")
     private val rhythmDarkPath = stringPreferencesKey("rhythm_dark_path")
-    private val coastDarkPath = stringPreferencesKey("coast_dark_path")
     private val primaryDarkPath = stringPreferencesKey("primary_dark_path")
     private val timeZone = stringPreferencesKey("time_zone")
     private val renderedAt = longPreferencesKey("rendered_at")
@@ -66,6 +67,9 @@ object WidgetStateStore {
 
     private fun decode(context: Context, values: Preferences): WidgetSnapshot {
         return WidgetSnapshot(
+            nextTide = values[nextTide].orEmpty(),
+            dayDescription = values[dayDescription].orEmpty(),
+            rhythmDescription = values[rhythmDescription].orEmpty(),
             nextTitle = values[nextTitle] ?: context.getString(R.string.widget_open_circadiano),
             uvCurrent = values[uvCurrent] ?: context.getString(R.string.value_unavailable),
             provider = values[provider].orEmpty(),
@@ -79,10 +83,8 @@ object WidgetStateStore {
             coastWaves = values[coastWaves] ?: context.getString(R.string.value_unavailable),
             coastTrend = values[coastTrend] ?: "",
             rhythmImagePath = values[rhythmPath],
-            coastImagePath = values[coastPath],
             primaryImagePath = values[primaryPath],
             rhythmImageDarkPath = values[rhythmDarkPath],
-            coastImageDarkPath = values[coastDarkPath],
             primaryImageDarkPath = values[primaryDarkPath],
             timeZoneId = values[timeZone],
             renderedAtMillis = values[renderedAt],
@@ -92,6 +94,9 @@ object WidgetStateStore {
 
     suspend fun write(context: Context, snapshot: WidgetSnapshot) {
         context.widgetStore.edit {
+            it[nextTide] = snapshot.nextTide
+            it[dayDescription] = snapshot.dayDescription
+            it[rhythmDescription] = snapshot.rhythmDescription
             it[nextTitle] = snapshot.nextTitle
             it[uvCurrent] = snapshot.uvCurrent
             it[provider] = snapshot.provider
@@ -105,10 +110,8 @@ object WidgetStateStore {
             it[coastWaves] = snapshot.coastWaves
             it[coastTrend] = snapshot.coastTrend
             snapshot.rhythmImagePath?.let { path -> it[rhythmPath] = path } ?: it.remove(rhythmPath)
-            snapshot.coastImagePath?.let { path -> it[coastPath] = path } ?: it.remove(coastPath)
             snapshot.primaryImagePath?.let { path -> it[primaryPath] = path } ?: it.remove(primaryPath)
             snapshot.rhythmImageDarkPath?.let { path -> it[rhythmDarkPath] = path } ?: it.remove(rhythmDarkPath)
-            snapshot.coastImageDarkPath?.let { path -> it[coastDarkPath] = path } ?: it.remove(coastDarkPath)
             snapshot.primaryImageDarkPath?.let { path -> it[primaryDarkPath] = path } ?: it.remove(primaryDarkPath)
             snapshot.timeZoneId?.let { zone -> it[timeZone] = zone } ?: it.remove(timeZone)
             snapshot.renderedAtMillis?.let { ts -> it[renderedAt] = ts } ?: it.remove(renderedAt)
@@ -132,10 +135,8 @@ object WidgetStateStore {
         coastWaves = context.getString(R.string.value_unavailable),
         coastTrend = "",
         rhythmImagePath = null,
-        coastImagePath = null,
         primaryImagePath = null,
         rhythmImageDarkPath = null,
-        coastImageDarkPath = null,
         primaryImageDarkPath = null,
         timeZoneId = null,
         renderedAtMillis = null,
@@ -146,6 +147,9 @@ object WidgetStateStore {
 }
 
 data class WidgetSnapshot(
+    val nextTide: String = "",
+    val dayDescription: String = "",
+    val rhythmDescription: String = "",
     val nextTitle: String,
     val uvCurrent: String,
     val uvPeak: String,
@@ -159,10 +163,8 @@ data class WidgetSnapshot(
     val coastWaves: String,
     val coastTrend: String,
     val rhythmImagePath: String?,
-    val coastImagePath: String?,
     val primaryImagePath: String?,
     val rhythmImageDarkPath: String?,
-    val coastImageDarkPath: String?,
     val primaryImageDarkPath: String?,
     val timeZoneId: String?,
     val renderedAtMillis: Long?,

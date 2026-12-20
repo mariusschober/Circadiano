@@ -24,6 +24,10 @@ No bundled font files were found. The unused `ui-text-google-fonts` dependency w
 
 Historical APKs are documented in the [test report](docs/test-report.md). The screenshots under `docs/screenshots/` show the real app running on a TCL with manually selected cities. System bars have been cropped.
 
+## Home-screen widgets
+
+The widget icons and backgrounds are original Android vector and shape resources. The light and dark picker previews in `drawable*-nodpi/widget_*_preview.png` are Android AppWidgetHostView captures from an isolated Android 16 emulator using a manually selected Lisbon forecast. They show sample values. The Signal shortcut uses the same colors in both modes. The README uses separate hardware captures. Weather and marine credits are in [third-party notices](THIRD_PARTY_NOTICES.md).
+
 ## Sunrise illustration
 
 > Create an original landscape illustration, wide horizontal 3:2, full bleed, no lettering. A quiet Atlantic sunrise from the Canary Islands, in refined modern travel poster style, screenprinted soft fine paper grain and flat layered shapes. An amber sun centered 79% from left and 46% down, soft apricot halo in the pale honey dawn sky fading into soft muted powder blue high above, a few delicate horizontal gold clouds at right. A thin long distant island on the horizon, layered warm terracotta and misty purple volcanic coastal headlands on the far right, gentle jade sea with sparse graphic streaks of shimmering gold reflection. The horizon is 60% down. Restrained elegant illustration with luminous subtle gradients and depth. The entire left two thirds and upper center should be very calm pale open sky suitable under dark app text. The bottom quarter should be restful light muted sea. No dark foreground, people, birds, boats, logos, words, borders, typography, UI, or lettering.

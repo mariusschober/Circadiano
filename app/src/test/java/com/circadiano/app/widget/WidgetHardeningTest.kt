@@ -1,5 +1,8 @@
 package com.circadiano.app.widget
 
+import com.circadiano.core.model.TideExtremum
+import com.circadiano.core.model.TideKind
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -8,6 +11,18 @@ import org.junit.Test
 
 class WidgetHardeningTest {
     @Test
+    fun `coast chooses the nearest future tide and indicates the next local day`() {
+        val now = ZonedDateTime.parse("2026-12-20T23:10:00+02:00")
+        val past = TideExtremum(TideKind.HIGH, now.minusHours(1), 1.0)
+        val next = TideExtremum(TideKind.LOW, ZonedDateTime.parse("2026-12-20T22:15:00Z"), -1.0)
+        val later = next.copy(at = next.at.plusHours(6), kind = TideKind.HIGH)
+        assertEquals("", CircadianoWidgetUpdater.nextTideLabel(listOf(past), now))
+        val label = CircadianoWidgetUpdater.nextTideLabel(listOf(later, past, next), now)
+        assertTrue(label.startsWith("Low tide · ") && label.endsWith("00:15") && label != "Low tide · 00:15")
+        assertEquals("Low tide · 00:15", CircadianoWidgetUpdater.nextTideLabel(listOf(next), now.plusMinutes(55)))
+    }
+
+    @Test
     fun `zero installed widgets requests no weather marine or bitmap work`() {
         val installed = InstalledWidgets(emptyMap())
         assertFalse(installed.any)
@@ -15,7 +30,6 @@ class WidgetHardeningTest {
         assertFalse(installed.needsMarine)
         assertFalse(installed.needsPrimaryBitmap)
         assertFalse(installed.needsRhythmBitmap)
-        assertFalse(installed.needsCoastBitmap)
     }
 
     @Test
@@ -23,7 +37,7 @@ class WidgetHardeningTest {
         val coast = InstalledWidgets(mapOf(CircadianoWidgetType.COAST to intArrayOf(41)))
         assertTrue(coast.any)
         assertTrue(coast.needsMarine)
-        assertTrue(coast.needsCoastBitmap)
+        assertFalse(coast.needsRhythmBitmap)
         assertFalse(coast.needsWeather)
         assertFalse(coast.needsPrimaryBitmap)
     }
