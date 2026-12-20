@@ -104,9 +104,14 @@ suspend fun buildCircadianoState(
         add(solar.solarNoon)
         solar.sunset?.let { add(it) }
         solar.civilDusk?.let { add(it) }
-        spectral.uva?.start?.let { add(it) }
-        spectral.uvb?.start?.let { add(it) }
-        spectral.dEffective?.start?.let { add(it) }
+        listOfNotNull(
+            windows.eating, windows.focusMorning, windows.focusAfternoon,
+            windows.workoutMorning, windows.workoutAfternoon, windows.windDown, windows.sleep,
+            spectral.uva, spectral.uvb, spectral.dEffective,
+        ).forEach { window ->
+            add(window.start)
+            add(window.end)
+        }
     }.filter { it.isAfter(now) }.minOrNull()
 
     return CircadianoUiState(

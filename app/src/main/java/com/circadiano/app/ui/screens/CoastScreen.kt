@@ -29,7 +29,7 @@ import java.time.Duration
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun CoastScreen(state: CircadianoUiState, onBack: () -> Unit) {
+fun CoastScreen(state: CircadianoUiState, onBack: () -> Unit, onRetry: () -> Unit) {
     Scaffold(topBar = {
         ScreenHeader(
             stringResource(R.string.coast_title),
@@ -45,7 +45,17 @@ fun CoastScreen(state: CircadianoUiState, onBack: () -> Unit) {
                 Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.Water, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(if (state.marineLoading) R.string.coast_loading else R.string.coast_no_data), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp))
+                        val message = when {
+                            state.marineLoading -> R.string.coast_loading
+                            state.marine == null -> R.string.coast_unavailable
+                            else -> R.string.coast_no_data
+                        }
+                        Text(stringResource(message), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp))
+                        if (!state.marineLoading && state.marine == null) {
+                            androidx.compose.material3.TextButton(onClick = onRetry) {
+                                Text(stringResource(R.string.retry_forecast))
+                            }
+                        }
                         Text(stringResource(R.string.coast_availability_explanation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

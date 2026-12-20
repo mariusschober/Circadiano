@@ -106,7 +106,7 @@
     <string name="advanced_public_flavor">public reviewed-protocol flavor</string>
     <string name="advanced_internal_flavor">internal protocol-review flavor</string>
     <string name="weather_provider_age">%1$s · forecast %2$dm old</string>
-    <string name="weather_aqi_age"> · AQI %1$dm old</string>
+    <string name="weather_aqi_age"> · CAMS ENSEMBLE AQI %1$dm old</string>
     <string name="now_section">NOW</string>
     <string name="today_section">TODAY</string>
     <string name="weather_loading">Loading minimal forecast…</string>
@@ -121,7 +121,7 @@
     <string name="uv_peak">peak %1$s · %2$s</string>
     <string name="uv_peak_cached">cached · peak %1$s · %2$s</string>
     <string name="forecast_offline">forecast offline</string>
-    <string name="model_and_provider_note">UVA, UVB and D-effective times are deterministic geometric models from solar elevation. Forecast UV is shown separately. Forecast and place data: Open-Meteo.</string>
+    <string name="model_and_provider_note">UVA, UVB and D-effective times are deterministic geometric models from solar elevation. Forecast UV is shown separately. Forecasts and place search use Open-Meteo. Air quality comes from CAMS ENSEMBLE via Open-Meteo. Forecast data is displayed with local units and rounded values under CC BY 4.0.</string>
     <string name="delete_personal_data_title">Delete personal data?</string>
     <string name="delete_personal_data_contract">This stops ringing, cancels alarms, snoozes, notifications and background work, then removes signals, reminders, fasting and sleep settings, saved location, forecast caches, widget snapshots and protocol opt-in. Theme choice is retained.</string>
     <string name="action_delete">Delete</string>
@@ -208,4 +208,7 @@
     <string name="spectral_model_definition">UVA uses 10° apparent solar elevation; UVB 35°; D-effective UV 45°. These deterministic geometric windows are not spectral measurements; forecast UVI is shown separately and never moves their reminder anchors.</string>
     <string name="settings_recommendation_title">Show one recommended action</string>
     <string name="settings_recommendation_detail">Uses solar timing, forecast and signals</string>
+    <string name="check_coast">Check nearby sea conditions</string>
+    <string name="coast_unavailable">Marine forecast unavailable</string>
+    <string name="retry_forecast">Try again</string>
 </resources>

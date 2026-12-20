@@ -2,7 +2,7 @@
 
 Circadiano is a native, offline-first circadian day compass anchored to local solar time. It combines local astronomy with optional Open-Meteo weather, UV, AQI, and Coast context; configurable eating, focus, workout, and sleep windows; personal signals; reminders; a wake alarm; a fasting timer; and home-screen widgets.
 
-It is a private daily-use application, not a current store-release project.
+For the latest changes, see the [Android review and device checks](docs/android-review.md) and [Zapstore release audit](docs/zapstore-readiness.md). The APK under `dist/` is a historical debug build.
 
 ## Daily shape
 

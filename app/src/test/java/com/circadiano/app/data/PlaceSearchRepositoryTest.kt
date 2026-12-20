@@ -7,6 +7,19 @@ import org.junit.Test
 
 class PlaceSearchRepositoryTest {
     @Test
+    fun `invalid places cannot poison saved solar calculations or hide valid results`() = runBlocking {
+        val repository = PlaceSearchRepository {
+            """{"results":[
+                {"name":"Missing zone","latitude":1,"longitude":2},
+                {"name":"Invalid","latitude":1,"longitude":2,"timezone":"Unknown/City"},
+                {"name":"Outside","latitude":91,"longitude":0,"timezone":"UTC"},
+                {"name":"Valid","latitude":0,"longitude":0,"timezone":"UTC"}
+            ]}"""
+        }
+        assertEquals("Valid", repository.search("city").getOrThrow().single().displayName)
+    }
+
+    @Test
     fun `place search uses bounded shared client and provider timezone`() = runBlocking {
         var requestedUrl = ""
         val repository = PlaceSearchRepository { url ->

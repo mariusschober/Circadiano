@@ -20,10 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
@@ -54,7 +54,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,7 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -120,6 +121,13 @@ fun TodayScreen(
     onWakeAlarm: (Boolean, String?) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit = {},
 ) {
+    val resources = LocalContext.current.resources
+    val sunrise by produceState<ImageBitmap?>(null, resources) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            android.graphics.BitmapFactory.decodeResource(resources, R.drawable.circadiano_canary_sunrise)
+                ?.asImageBitmap()
+        }
+    }
     var showSignals by remember { mutableStateOf(false) }
     var signalSavedNotice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(forceOpenSignalSheet) {
@@ -140,72 +148,86 @@ fun TodayScreen(
         }
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            SolarHero(state, onLocation, onRefresh)
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                WeatherStrip(state, onRefresh)
-                NextActionCard(state, onDayDetails)
-                Text(
-                    stringResource(R.string.today_section),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 5.dp, start = 2.dp),
-                )
-                RhythmBlock(state, onDayDetails)
-                SpectralBlock(state)
-                HomeEatingCard(state, onFasting)
-                if (state.coastAvailable) CoastStrip(state, onCoast)
-                HomeFastingCard(state, onFasting, onFastingStarted)
-                WakeAlarmCard(state, onWakeAlarm, onOpenSettings)
-                signalSavedNotice?.let { notice ->
+            item("hero") { SolarHero(state, sunrise, onLocation, onRefresh) }
+            item("weather") { TodaySection { WeatherStrip(state, onRefresh) } }
+            item("next") { TodaySection { NextActionCard(state, onDayDetails) } }
+            item("rhythm") {
+                TodaySection {
                     Text(
-                        notice,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
+                        stringResource(R.string.today_section),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 5.dp, start = 2.dp),
                     )
+                    RhythmBlock(state, onDayDetails)
                 }
-                run {
-                    val hasTodaySignal = state.signals.any { it.recordedAt.atZone(state.now.zone).toLocalDate() == state.now.toLocalDate() }
-                    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                    if (!hasTodaySignal) {
-                        androidx.compose.material3.FilledTonalButton(
-                            onClick = {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                showSignals = true
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Add signal", style = MaterialTheme.typography.labelLarge)
-                        }
+            }
+            item("light") { TodaySection { SpectralBlock(state) } }
+            item("eating") { TodaySection { HomeEatingCard(state, onFasting) } }
+            item("coast") {
+                TodaySection {
+                    if (state.coastAvailable) {
+                        CoastStrip(state, onCoast)
                     } else {
-                        OutlinedButton(
-                            onClick = {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                showSignals = true
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Add signal", style = MaterialTheme.typography.labelLarge)
+                        OutlinedButton(onClick = onCoast, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.check_coast))
                         }
                     }
                 }
-                SettingsHomeCard(onOpenSettings)
+            }
+            item("fast") { TodaySection { HomeFastingCard(state, onFasting, onFastingStarted) } }
+            item("alarm") { TodaySection { WakeAlarmCard(state, onWakeAlarm, onOpenSettings) } }
+            item("actions") {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    signalSavedNotice?.let { notice ->
+                        Text(
+                            notice,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    run {
+                        val hasTodaySignal = state.signals.any { it.recordedAt.atZone(state.now.zone).toLocalDate() == state.now.toLocalDate() }
+                        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                        if (!hasTodaySignal) {
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    showSignals = true
+                                },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(7.dp))
+                                Text("Add signal", style = MaterialTheme.typography.labelLarge)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                    showSignals = true
+                                },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(7.dp))
+                                Text("Add signal", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    SettingsHomeCard(onOpenSettings)
+                }
             }
         }
     }
@@ -237,23 +259,26 @@ fun TodayScreen(
 }
 
 @Composable
-private fun SolarHero(state: CircadianoUiState, onLocation: () -> Unit, onRefresh: () -> Unit) {
+private fun TodaySection(content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+@Composable
+private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocation: () -> Unit, onRefresh: () -> Unit) {
     val dark = MaterialTheme.colorScheme.background.red < 0.2f
     val heroText = if (dark) MoonText else Ink
-    var showImage by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        showImage = true
-    }
     Box(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 210.dp)
             .background(if (dark) Color(0xFF2D2115) else Color(0xFFE7C78A)),
     ) {
-        if (showImage) {
+        if (sunrise != null) {
             Image(
-                painter = painterResource(R.drawable.circadiano_canary_sunrise),
+                bitmap = sunrise,
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
@@ -467,7 +492,7 @@ private fun WeatherStrip(state: CircadianoUiState, onRefresh: () -> Unit) {
 
 @Composable
 private fun SpectralBlock(state: CircadianoUiState) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
@@ -578,15 +603,8 @@ private fun CoastStrip(state: CircadianoUiState, onCoast: () -> Unit) {
 @Composable
 private fun fastingStatusTag(state: CircadianoUiState): String? {
     val started = state.preferences.fastingStartedAt ?: return null
-    var tick by remember(started) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(started) {
-        while (true) {
-            tick = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1_000)
-        }
-    }
     val target = Duration.ofHours(state.preferences.fastingHours.toLong())
-    val elapsed = Duration.between(started, Instant.ofEpochMilli(tick)).coerceAtLeast(Duration.ZERO)
+    val elapsed = Duration.between(started, state.now.toInstant()).coerceAtLeast(Duration.ZERO)
     val remaining = (target - elapsed).coerceAtLeast(Duration.ZERO)
     val totalSeconds = remaining.seconds
     return if (totalSeconds <= 0L) {
@@ -666,22 +684,15 @@ private fun DrawScope.drawWindowSegment(window: TimeWindow, color: Color, y: Flo
 
 @Composable
 private fun NextActionCard(state: CircadianoUiState, onDayDetails: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val title = state.recommendation?.displayTitle
         ?: state.nextSolarTransition?.let { "${it.first} at ${it.second.format(clockFormat)}" }
         ?: "Tomorrow's solar day"
     val summary = state.recommendation?.summaryReason
         ?: "Projected from today's local solar timing. Open Day details for the full breakdown."
     val event = state.nextWindowEvent
-    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(event?.at) {
-        while (event != null) {
-            tick = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1_000)
-        }
-    }
     val countdownText = event?.let {
-        val remaining = Duration.between(Instant.ofEpochMilli(tick).atZone(state.now.zone), it.at).coerceAtLeast(Duration.ZERO)
+        val remaining = Duration.between(state.now, it.at).coerceAtLeast(Duration.ZERO)
         val mins = remaining.toMinutes()
         if (mins >= 60) "${mins / 60}h ${mins % 60}m · ${it.label.lowercase()} ${it.kind}"
         else "${mins} min · ${it.label.lowercase()} ${it.kind}"
@@ -757,58 +768,16 @@ private fun NextActionCard(state: CircadianoUiState, onDayDetails: () -> Unit) {
 }
 
 @Composable
-private fun NextWindowCountdown(state: CircadianoUiState) {
-    val event = state.nextWindowEvent ?: return
-    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(event.at) {
-        while (true) {
-            tick = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1_000)
-        }
-    }
-    val remaining = Duration.between(state.now.withNano(0), event.at).let {
-        // recompute from wall clock for smooth tick
-        Duration.between(Instant.ofEpochMilli(tick).atZone(state.now.zone), event.at)
-    }.coerceAtLeast(Duration.ZERO)
-    val mins = remaining.toMinutes()
-    val text = when {
-        mins >= 60 -> "${mins / 60}h ${mins % 60}m · ${event.label.lowercase()} ${event.kind}"
-        else -> "${mins} min · ${event.label.lowercase()} ${event.kind}"
-    }
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("NEXT WINDOW", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
 private fun WakeAlarmCard(
     state: CircadianoUiState,
     onWakeAlarm: (Boolean, String?) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(state.preferences.wakeAlarmEnabled, state.windows.sleep.end) {
-        while (true) {
-            tick = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1_000)
-        }
-    }
     val enabled = state.alarmStatus.userEnabled
     val nextWake = state.alarmStatus.armedOccurrence?.let { armed ->
         runCatching { armed.triggerAt.atZone(java.time.ZoneId.of(armed.scheduleZoneId)) }.getOrNull()
     } ?: state.nextWakeAt ?: state.windows.sleep.end.plusDays(1)
-    val remaining = Duration.between(Instant.ofEpochMilli(tick).atZone(state.now.zone), nextWake).coerceAtLeast(Duration.ZERO)
+    val remaining = Duration.between(state.now, nextWake).coerceAtLeast(Duration.ZERO)
     val untilText = when {
         !enabled -> nextWake.format(clockFormat)
         remaining.toHours() >= 1 -> "in ${remaining.toHours()}h ${remaining.toMinutes() % 60}m · ${nextWake.format(clockFormat)}"
@@ -917,7 +886,7 @@ private fun HomeFastingCard(
 ) {
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.preferences.fastingStartedAt) {
-        while (true) {
+        while (state.preferences.fastingStartedAt != null) {
             tick = System.currentTimeMillis()
             kotlinx.coroutines.delay(1_000)
         }

@@ -26,7 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +43,17 @@ fun LocationScreen(
     onSearch: (String) -> Unit,
     onChoose: (PlaceResult) -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var submitted by rememberSaveable { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val canSearch = query.trim().length >= 2 && (!state.placeSearchLoading || query.trim() != submitted)
+    val submit = {
+        if (canSearch) {
+            submitted = query.trim()
+            focus.clearFocus()
+            onSearch(submitted)
+        }
+    }
     Scaffold(topBar = { ScreenHeader("Location", onBack, "Approximate access is enough") }) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(14.dp),
@@ -71,29 +81,32 @@ fun LocationScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("City or region") },
+                supportingText = { Text("Enter at least two characters. Search sends this text to Open-Meteo.") },
                 singleLine = true,
                 trailingIcon = {
-                    if (state.placeSearchLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Outlined.Search, contentDescription = "Search")
+                    if (state.placeSearchLoading && submitted == query.trim()) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Outlined.Search, contentDescription = null)
                 },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch(query) }),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submit() }),
             )
-            Button(onClick = { onSearch(query) }, enabled = query.isNotBlank() && !state.placeSearchLoading, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = submit, enabled = canSearch, modifier = Modifier.fillMaxWidth()) {
                 Text("Search")
             }
-            state.placeSearchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            state.placeResults.forEach { place ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(15.dp),
-                    modifier = Modifier.fillMaxWidth().clickable { onChoose(place) },
-                ) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text(place.displayName, style = MaterialTheme.typography.titleMedium)
-                            Text(place.timeZoneId, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (submitted.isNotBlank() && submitted == query.trim()) {
+                state.placeSearchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                state.placeResults.forEach { place ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(15.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { onChoose(place) },
+                    ) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.padding(start = 10.dp)) {
+                                Text(place.displayName, style = MaterialTheme.typography.titleMedium)
+                                Text(place.timeZoneId, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }

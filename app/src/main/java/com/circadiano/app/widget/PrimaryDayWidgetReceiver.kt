@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 
 class PrimaryDayWidgetReceiver : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
-        BackgroundWidgetWork.setEnabled(context, true)
+        BackgroundWidgetWork.reconcile(context)
         renderAsync(context)
     }
 
@@ -46,7 +46,7 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        BackgroundWidgetWork.setEnabled(context, AndroidWidgetInventory(context).installed().any)
+        BackgroundWidgetWork.reconcile(context)
     }
 
     private fun renderAsync(context: Context) {
@@ -105,15 +105,12 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
             bitmap: android.graphics.Bitmap?,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_primary)
-            if (bitmap != null) {
-                views.setImageViewBitmap(R.id.primary_image, bitmap)
-                views.setViewVisibility(R.id.primary_image, android.view.View.VISIBLE)
-                views.setViewVisibility(R.id.fallback_label, android.view.View.GONE)
-            } else {
-                views.setViewVisibility(R.id.primary_image, android.view.View.GONE)
-                views.setViewVisibility(R.id.fallback_label, android.view.View.VISIBLE)
-                views.setTextViewText(R.id.fallback_label, snapshot.nextTitle.ifBlank { context.getString(R.string.widget_tap_to_open) })
-            }
+            views.setImageViewBitmap(R.id.primary_image, bitmap)
+            views.setTextViewText(R.id.fallback_label, snapshot.nextTitle.ifBlank { context.getString(R.string.widget_tap_to_open) })
+            views.setTextViewText(R.id.window_label, snapshot.nextWindowLine)
+            val aqi = snapshot.airQuality.takeIf { it.isNotBlank() }?.let { "AQI $it" }
+            val conditions = listOfNotNull(snapshot.temperature, "UV ${snapshot.uvCurrent}", aqi)
+            views.setTextViewText(R.id.conditions, conditions.joinToString(" · "))
             val zone = runCatching { ZoneId.of(snapshot.timeZoneId ?: ZoneId.systemDefault().id) }
                 .getOrElse { ZoneId.systemDefault() }
             views.setString(R.id.clock, "setTimeZone", zone.id)
@@ -128,8 +125,7 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
                 "${context.getString(R.string.widget_rendered)} ${at.format(timeFormat)}"
             }
             views.setTextViewText(R.id.updated_label, listOfNotNull(dataLabel, renderLabel).joinToString(" · "))
-            views.setOnClickPendingIntent(R.id.primary_image, openApp(context, widgetId))
-            views.setOnClickPendingIntent(R.id.fallback_label, openApp(context, widgetId))
+            views.setOnClickPendingIntent(R.id.day_root, openApp(context, widgetId))
             views.setOnClickPendingIntent(R.id.refresh_button, refreshPending(context, widgetId))
             return views
         }
@@ -167,17 +163,8 @@ class WidgetRefreshReceiver : android.content.BroadcastReceiver() {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!ManualWidgetRefreshPolicy.accept(valid, now, preferences.getLong(KEY_LAST_REFRESH, 0L))) return
-        preferences.edit().putLong(KEY_LAST_REFRESH, now).commit()
-        val result = goAsync()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                WidgetRefreshCoordinator(context.applicationContext).refresh(forceNetwork = true)
-            } catch (error: Exception) {
-                Log.w(PrimaryDayWidgetReceiver.TAG, "Manual widget refresh failed", error)
-            } finally {
-                result.finish()
-            }
-        }
+        preferences.edit().putLong(KEY_LAST_REFRESH, now).apply()
+        BackgroundWidgetWork.requestManual(context)
     }
 
     companion object {

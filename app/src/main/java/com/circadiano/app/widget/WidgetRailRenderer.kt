@@ -4,17 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import com.circadiano.app.ui.DisplayUnits
 import com.circadiano.core.model.CircadianWindows
 import com.circadiano.core.model.MarineSnapshot
-import com.circadiano.core.model.NextWindowEvent
 import com.circadiano.core.model.SolarSnapshot
-import com.circadiano.core.model.SpectralWindows
 import com.circadiano.core.model.TideKind
 import com.circadiano.core.model.TimeWindow
 import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 object WidgetRailRenderer {
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
@@ -40,7 +38,7 @@ object WidgetRailRenderer {
     val light = WidgetPalette(
         background = 0xFFF7F1E4.toInt(),
         ink = 0xFF26342D.toInt(),
-        muted = 0xFF6B756E.toInt(),
+        muted = 0xFF535F58.toInt(),
         card = 0xFFFFFAF1.toInt(),
         track = 0x3326342D,
         nowLine = 0xFF26342D.toInt(),
@@ -55,84 +53,21 @@ object WidgetRailRenderer {
         nowLine = 0xFFF4EADB.toInt(),
     )
 
-    fun renderPrimaryDay(
-        now: ZonedDateTime,
-        temperatureC: Double?,
-        uvIndex: Double?,
-        aqi: Int?,
-        nextTitle: String,
-        nextWindow: NextWindowEvent?,
+    fun renderRhythm(
         windows: CircadianWindows,
-        spectral: SpectralWindows,
+        now: ZonedDateTime,
         palette: WidgetPalette = light,
         width: Int = 1080,
-        height: Int = 960,
+        height: Int = 640,
+        vitD: TimeWindow? = null,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(palette.background)
-
-        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.muted
-            textSize = 26f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.06f
-        }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.ink
-            textSize = 36f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        }
-        val smallPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.muted
-            textSize = 28f
-        }
-
-        // Top-left is reserved for the live TextClock overlay; top-right holds the UV stack.
-        val baseline = 140f
-        val uvLabel = Paint(labelPaint).apply { textAlign = Paint.Align.RIGHT }
-        val uvValue = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = palette.ink
-            textSize = 62f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            textAlign = Paint.Align.RIGHT
-        }
-        val uvMeta = Paint(smallPaint).apply { textAlign = Paint.Align.RIGHT }
-        c.drawText("UV", width - 44f, 84f, uvLabel)
-        val uvText = uvIndex?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "—"
-        c.drawText(uvText, width - 44f, baseline, uvValue)
-        val temp = temperatureC?.let { String.format(Locale.ROOT, "%.0f°", it) } ?: "—"
-        val aqiText = aqi?.let { "AQI $it" }
-        c.drawText(listOfNotNull(temp, aqiText).joinToString(" · "), width - 44f, baseline + 52f, uvMeta)
-
-        var y = baseline + 92f
-        // Next upcoming window under clock, left-aligned
-        val windowLine = nextWindow?.let {
-            val mins = Duration.between(now, it.at).toMinutes().coerceAtLeast(0)
-            val rel = if (mins >= 60) "in ${mins / 60}h ${mins % 60}m" else "in ${mins}m"
-            "${it.label} · $rel"
-        } ?: "—"
-        c.drawText(windowLine, 44f, y, bodyPaint)
-
-        y += 52f
-        c.drawText("NEXT", 44f, y, labelPaint)
-        y += 42f
-        val rec = if (nextTitle.length > 40) nextTitle.take(39) + "…" else nextTitle
-        c.drawText(rec, 44f, y, bodyPaint)
-
-        y += 40f
-        val cardTop = y
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.card }
-        c.drawRoundRect(28f, cardTop, width - 28f, height - 28f, 48f, 48f, cardPaint)
-        drawRhythmRows(c, windows, spectral.dEffective, now, left = 52f, right = width - 52f, top = cardTop + 36f, bottom = height - 52f, palette = palette)
-        return bmp
-    }
-
-    fun renderRhythm(windows: CircadianWindows, now: ZonedDateTime, palette: WidgetPalette = light, width: Int = 1080, height: Int = 640): Bitmap {
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(palette.background)
-        drawRhythmRows(c, windows, null, now, left = 36f, right = width - 36f, top = 36f, bottom = height - 36f, palette = palette)
+        // Keep geometry in design coordinates even on mdpi and resized launchers.
+        val designHeight = if (vitD == null) 460f else 540f
+        c.scale(width / 1080f, height / designHeight)
+        drawRhythmRows(c, windows, vitD, now, 12f, 1068f, 8f, designHeight - 8f, palette)
         return bmp
     }
 
@@ -175,8 +110,8 @@ object WidgetRailRenderer {
             strokeWidth = 3f
         }
         val rowH = (bottom - top) / rows.size
-        val labelW = 150f
-        val timeW = 200f
+        val labelW = 190f
+        val timeW = 210f
         val trackLeft = left + labelW
         val trackRight = right - timeW
 
@@ -239,6 +174,7 @@ object WidgetRailRenderer {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(palette.background)
+        c.scale(width / 900f, height / 280f)
         val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.muted
             textSize = 26f
@@ -246,7 +182,7 @@ object WidgetRailRenderer {
         }
         val value = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.ink
-            textSize = 36f
+            textSize = 32f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val small = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -261,7 +197,7 @@ object WidgetRailRenderer {
         fun frac(t: ZonedDateTime) = (Duration.between(start, t).toMinutes().toFloat() / total).coerceIn(0f, 1f)
 
         val left = 40f
-        val right = width - 40f
+        val right = 900f - 40f
         val y = 100f
         c.drawLine(left, y, right, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = palette.track
@@ -276,12 +212,12 @@ object WidgetRailRenderer {
         val nowX = left + frac(now) * (right - left)
         c.drawLine(nowX, y - 28f, nowX, y + 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.nowLine; strokeWidth = 3f })
 
-        val sea = marine.seaSurfaceTemperatureC?.let { String.format(Locale.ROOT, "%.1f°", it) } ?: "—"
-        val waves = marine.significantWaveHeightM?.let { String.format(Locale.ROOT, "%.1f m", it) } ?: "—"
+        val sea = marine.seaSurfaceTemperatureC?.let(DisplayUnits::temperatureWhole) ?: "—"
+        val waves = marine.significantWaveHeightM?.let(DisplayUnits::waveHeight) ?: "—"
         val trend = marine.seaLevelTrend.name.lowercase().replaceFirstChar(Char::uppercase)
-        c.drawText("SEA $sea", 28f, height - 70f, value)
-        c.drawText("WAVES $waves", width * 0.38f, height - 70f, value)
-        c.drawText(trend.uppercase(), width * 0.68f, height - 70f, value)
+        c.drawText("SEA $sea", 28f, 210f, value)
+        c.drawText("WAVES $waves", 315f, 210f, value)
+        c.drawText(trend.uppercase(), 650f, 210f, value)
         return bmp
     }
 

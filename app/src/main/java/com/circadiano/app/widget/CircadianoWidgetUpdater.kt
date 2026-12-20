@@ -19,7 +19,7 @@ import java.util.Locale
 
 object CircadianoWidgetUpdater {
     private const val PREFS = "circadiano_widget_persist"
-    private const val KEY_FINGERPRINT = "render_fingerprint_v2"
+    private const val KEY_FINGERPRINT = "render_fingerprint_v3"
     private const val KEY_LAST_REPAINT_AT = "last_repaint_at"
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -46,8 +46,8 @@ object CircadianoWidgetUpdater {
 
         val dir = File(appContext.filesDir, "widgets").apply { mkdirs() }
         val files = RenderFiles(dir)
-        val primarySize = renderSize(appContext, installed.ids[CircadianoWidgetType.PRIMARY] ?: intArrayOf(), 1080, 960)
-        val rhythmSize = renderSize(appContext, installed.ids[CircadianoWidgetType.RHYTHM] ?: intArrayOf(), 1080, 640)
+        val primarySize = renderSize(appContext, installed.ids[CircadianoWidgetType.PRIMARY] ?: intArrayOf(), 1080, 540)
+        val rhythmSize = renderSize(appContext, installed.ids[CircadianoWidgetType.RHYTHM] ?: intArrayOf(), 1080, 460)
         val coastSize = renderSize(appContext, installed.ids[CircadianoWidgetType.COAST] ?: intArrayOf(), 900, 280)
         val fingerprint = WidgetRenderFingerprint.compute(state, installed, primarySize, rhythmSize, coastSize)
         val persistent = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -69,20 +69,11 @@ object CircadianoWidgetUpdater {
                 }
             }
             if (installed.needsPrimaryBitmap) {
-                render(errors, files.primaryLight) {
-                    WidgetRailRenderer.renderPrimaryDay(
-                        state.now, state.weather?.currentTemperatureC, state.weather?.currentUvi,
-                        state.weather?.airQualityIndex, next, state.nextWindowEvent, state.windows, state.spectral,
-                        width = primarySize.width, height = primarySize.height,
-                    )
-                }
-                render(errors, files.primaryDark) {
-                    WidgetRailRenderer.renderPrimaryDay(
-                        state.now, state.weather?.currentTemperatureC, state.weather?.currentUvi,
-                        state.weather?.airQualityIndex, next, state.nextWindowEvent, state.windows, state.spectral,
-                        WidgetRailRenderer.dark, primarySize.width, primarySize.height,
-                    )
-                }
+                fun chart(palette: WidgetRailRenderer.WidgetPalette) = WidgetRailRenderer.renderRhythm(
+                    state.windows, state.now, palette, primarySize.width, primarySize.height, state.spectral.dEffective,
+                )
+                render(errors, files.primaryLight) { chart(WidgetRailRenderer.light) }
+                render(errors, files.primaryDark) { chart(WidgetRailRenderer.dark) }
             }
             if (installed.needsCoastBitmap && state.coastAvailable && state.marine != null) {
                 render(errors, files.coastLight) {
@@ -114,17 +105,12 @@ object CircadianoWidgetUpdater {
             WidgetSnapshot(
                 nextTitle = next,
                 uvCurrent = uvCurrent,
+                airQuality = state.weather?.airQualityIndex?.toString().orEmpty(),
                 uvPeak = uvPeak,
                 phaseLine = state.phaseName,
                 temperature = state.weather?.currentTemperatureC?.let(DisplayUnits::temperatureWhole) ?: unavailable,
                 nextWindowLine = state.nextWindowEvent?.let {
-                    val minutes = java.time.Duration.between(state.now, it.at).toMinutes().coerceAtLeast(0)
-                    val relative = if (minutes >= 60) {
-                        appContext.getString(R.string.widget_duration_hours_minutes, minutes / 60, minutes % 60)
-                    } else {
-                        appContext.getString(R.string.widget_duration_minutes, minutes)
-                    }
-                    appContext.getString(R.string.widget_next_window_line, relative, it.label, it.kind)
+                    appContext.getString(R.string.widget_next_window_line, it.at.format(clock), it.label, it.kind)
                 } ?: unavailable,
                 coastAvailable = coastAvailable,
                 coastSea = marine?.seaSurfaceTemperatureC?.let(DisplayUnits::temperature) ?: unavailable,
@@ -146,6 +132,8 @@ object CircadianoWidgetUpdater {
             if (!enabled) return
             try {
                 block()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 errors += error
             }
@@ -154,7 +142,6 @@ object CircadianoWidgetUpdater {
         update(installed.has(CircadianoWidgetType.UV)) { UvIndexWidget().updateAll(appContext) }
         update(installed.has(CircadianoWidgetType.RHYTHM)) { RhythmWidget().updateAll(appContext) }
         update(installed.has(CircadianoWidgetType.COAST)) { CoastWidget().updateAll(appContext) }
-        update(installed.has(CircadianoWidgetType.SIGNAL)) { SignalWidget().updateAll(appContext) }
         if (installed.has(CircadianoWidgetType.PRIMARY)) {
             try {
                 PrimaryDayWidgetReceiver.renderAll(appContext)
@@ -208,11 +195,10 @@ object CircadianoWidgetUpdater {
         if (ids.isEmpty()) return RenderSize(defaultWidth, defaultHeight)
         val manager = AppWidgetManager.getInstance(context)
         val density = context.resources.displayMetrics.density
-        val widths = ids.map { manager.getAppWidgetOptions(it).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH) }
-        val heights = ids.map { manager.getAppWidgetOptions(it).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) }
-        val width = ((widths.maxOrNull() ?: 0) * density).toInt().takeIf { it > 0 } ?: defaultWidth
-        val height = ((heights.maxOrNull() ?: 0) * density).toInt().takeIf { it > 0 } ?: defaultHeight
-        return RenderSize(width.coerceIn(320, 1080), height.coerceIn(160, 960))
+        val maxWidth = ids.maxOf {
+            manager.getAppWidgetOptions(it).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+        }
+        return chartSize((maxWidth * density).toInt(), defaultWidth, defaultHeight)
     }
 
     private fun removeOrphans(files: RenderFiles, installed: InstalledWidgets, coastAvailable: Boolean) {
@@ -228,6 +214,11 @@ object CircadianoWidgetUpdater {
 
 data class RenderSize(val width: Int, val height: Int)
 
+internal fun chartSize(requestedWidth: Int, designWidth: Int, designHeight: Int): RenderSize {
+    val width = requestedWidth.takeIf { it > 0 }?.coerceIn(320, designWidth) ?: designWidth
+    return RenderSize(width, width * designHeight / designWidth)
+}
+
 object WidgetRenderFingerprint {
     fun compute(
         state: CircadianoUiState,
@@ -242,7 +233,7 @@ object WidgetRenderFingerprint {
                 minuteOfDay = state.now.hour * 60 + state.now.minute,
                 zoneId = state.now.zone.id,
                 location = "${state.location.latitude},${state.location.longitude},${state.location.timeZoneId}",
-                modelSettings = state.preferences.toString(),
+                modelSettings = "${state.preferences}|${Locale.getDefault().toLanguageTag()}",
                 windows = "${state.windows}|${state.spectral}",
                 recommendation = "${state.recommendation}|${state.nextWindowEvent}",
                 fetchedAt = "${state.weather?.fetchedAt}|${state.weather?.airQualityFetchedAt}|${state.marine?.fetchedAt}",

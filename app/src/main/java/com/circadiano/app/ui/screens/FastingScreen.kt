@@ -169,8 +169,8 @@ private fun EatingDayRail(window: com.circadiano.core.model.TimeWindow, now: Zon
 @Composable
 private fun TimerTab(state: CircadianoUiState, onFastingStarted: (Instant?) -> Unit) {
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(state.preferences.fastingStartedAt) {
+        while (state.preferences.fastingStartedAt != null) {
             tick = System.currentTimeMillis()
             delay(1_000)
         }

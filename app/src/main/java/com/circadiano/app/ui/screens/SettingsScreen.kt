@@ -491,9 +491,12 @@ fun SettingsScreen(
                         "No account. Optional signals stay in private app storage for 30 days. Rounded coordinates are used only for weather, air quality and marine requests. A place-search phrase is sent to Open-Meteo only when you choose to search.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                    state.deletionMessage?.let { message ->
+                        Text(message, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    OutlinedButton(enabled = !state.deletingData, onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = null)
-                        Text("Delete personal data", modifier = Modifier.padding(start = 8.dp))
+                        Text(if (state.deletingData) "Deleting…" else "Delete personal data", modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }

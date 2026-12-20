@@ -18,6 +18,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WeatherRepositoryTest {
+    @Test
+    fun `malformed responses preserve last valid weather AQI and coast`() = runBlocking {
+        val cache = FakeCacheDao()
+        var broken = false
+        val client = ForecastHttpClient { url ->
+            when {
+                broken -> "{}"
+                "air-quality" in url -> AQI_JSON
+                "marine" in url -> """{"latitude":1,"longitude":2,"current":{"wave_height":1.5}}"""
+                else -> WEATHER_JSON
+            }
+        }
+        val weather = WeatherRepository(cache, client) { now }
+        val coast = MarineRepository(cache, client) { now }
+        val before = weather.load(location).getOrThrow()
+        val sea = coast.load(location).getOrThrow()
+        broken = true
+        assertEquals(before, weather.load(location, force = true).getOrThrow())
+        assertEquals(before, weather.loadCached(location))
+        assertEquals(sea, coast.load(location, force = true).getOrThrow())
+        assertEquals(sea, coast.loadCached(location))
+    }
+
     private val now = Instant.parse("2026-09-03T10:00:00Z")
     private val location = LocationSnapshot(1.0, 2.0, "UTC", LocationSource.SAVED_PLACE, displayName = "Test", capturedAt = now)
 

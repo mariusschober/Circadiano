@@ -111,28 +111,23 @@ class WeatherRepository(
         }
 
         val fetchedAt = clock()
-        val network = forecastResult {
+        forecastResult {
             coroutineScope {
-                val weather = async { http.get(weatherUrl(roundedLat, roundedLon)) }
                 val aqi = async { loadAirQuality(roundedLat, roundedLon, force) }
-                weather.await() to aqi.await()
-            }
-        }
-        network.fold(
-            onSuccess = { (payload, aqi) ->
+                val payload = http.get(weatherUrl(roundedLat, roundedLon))
+                val parsed = parseWeather(payload, location.timeZoneId, fetchedAt, aqi.await())
                 cacheDao.put(ForecastCacheEntity(key, payload, fetchedAt.toEpochMilli()))
-                parseWeather(payload, location.timeZoneId, fetchedAt, aqi)
-            },
-            onFailure = { error ->
-                val fallback = cached ?: throw error
-                parseWeather(
-                    fallback.payload,
-                    location.timeZoneId,
-                    Instant.ofEpochMilli(fallback.fetchedAtEpochMillis),
-                    readCachedAirQuality(roundedLat, roundedLon),
-                )
-            },
-        )
+                parsed
+            }
+        }.getOrElse { error ->
+            val fallback = cached ?: throw error
+            parseWeather(
+                fallback.payload,
+                location.timeZoneId,
+                Instant.ofEpochMilli(fallback.fetchedAtEpochMillis),
+                readCachedAirQuality(roundedLat, roundedLon),
+            )
+        }
     } }
 
     private suspend fun loadAirQuality(lat: Double, lon: Double, force: Boolean): AirQualityValue? {
@@ -143,8 +138,7 @@ class WeatherRepository(
             val fetchedAt = clock()
             val payload = http.get(airQualityUrl(lat, lon))
             val entry = ForecastCacheEntity(key, payload, fetchedAt.toEpochMilli())
-            cacheDao.put(entry)
-            parseAirQuality(entry)
+            requireNotNull(parseAirQuality(entry)).also { cacheDao.put(entry) }
         }.getOrElse { cached?.let(::parseAirQuality) }
     }
 
@@ -164,20 +158,20 @@ class WeatherRepository(
     private fun parseWeather(payload: String, fallbackZone: String, fetchedAt: Instant, aqi: AirQualityValue?): WeatherSnapshot {
         val root = JSONObject(payload)
         val zone = ZoneId.of(root.optString("timezone", fallbackZone))
-        val current = root.optJSONObject("current")
+        val current = root.getJSONObject("current")
         val daily = root.optJSONObject("daily")
         val hourly = root.optJSONObject("hourly")
-        val observedAt = current?.optString("time")?.takeIf(String::isNotBlank)
+        val observedAt = current.optString("time")?.takeIf(String::isNotBlank)
             ?.let { LocalDateTime.parse(it).atZone(zone).toInstant() } ?: clock()
         return WeatherSnapshot(
             observedAt = observedAt,
             fetchedAt = fetchedAt,
-            currentTemperatureC = current?.nullableDouble("temperature_2m"),
+            currentTemperatureC = current.nullableDouble("temperature_2m"),
             minimumTemperatureC = daily?.optJSONArray("temperature_2m_min")?.nullableDouble(0),
             maximumTemperatureC = daily?.optJSONArray("temperature_2m_max")?.nullableDouble(0),
-            weatherCode = current?.nullableInt("weather_code"),
-            cloudPercent = current?.nullableInt("cloud_cover"),
-            precipitationProbabilityPercent = current?.nullableInt("precipitation_probability"),
+            weatherCode = current.nullableInt("weather_code"),
+            cloudPercent = current.nullableInt("cloud_cover"),
+            precipitationProbabilityPercent = current.nullableInt("precipitation_probability"),
             hourlyCloudPercent = hourly.timedValues("time", "cloud_cover", zone),
             hourlyUvi = hourly.timedValues("time", "uv_index", zone),
             airQualityIndex = aqi?.value,
@@ -226,8 +220,9 @@ class MarineRepository(
         forecastResult {
             val loadedAt = clock()
             val payload = http.get(marineUrl(roundedLat, roundedLon))
-            cacheDao.put(ForecastCacheEntity(key, payload, loadedAt.toEpochMilli()))
-            parseMarine(payload, location, loadedAt)
+            parseMarine(payload, location, loadedAt).also {
+                cacheDao.put(ForecastCacheEntity(key, payload, loadedAt.toEpochMilli()))
+            }
         }.getOrElse { error ->
             val fallback = cached ?: throw error
             parseMarine(fallback.payload, location, Instant.ofEpochMilli(fallback.fetchedAtEpochMillis))

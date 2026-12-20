@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run from the computer attached to the test device. Only the isolated QA package is targeted.
+set -euo pipefail
+apk=${1:-app/build/outputs/apk/public/debug/app-public-debug.apk}
+pkg=com.circadiano.app.public.qa
+bt="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0"
+adb="$ANDROID_HOME/platform-tools/adb"
+info=$("$bt/aapt" dump badging "$apk")
+grep -Fq "package: name='$pkg' " <<<"$info" || { echo "Build with -PisolatedQa=true" >&2; exit 1; }
+"$bt/apksigner" verify "$apk"
+"$adb" get-state
+"$adb" shell getprop ro.product.model
+"$adb" install -r "$apk"
+out=$(mktemp -d "${TMPDIR:-/tmp}/circadiano-qa.XXXXXX")
+echo "Writing local device measurements to $out"
+for run in 1 2 3; do
+    "$adb" shell am start -S -W -n "$pkg/com.circadiano.app.MainActivity" | tee "$out/start-$run.txt"
+    grep -q 'Status: ok' "$out/start-$run.txt"
+    sleep 3
+done
+"$adb" shell dumpsys gfxinfo "$pkg" reset >/dev/null
+echo "For 30 seconds, scroll Today, open Coast, go back, and open Settings."
+sleep 30
+"$adb" shell dumpsys gfxinfo "$pkg" framestats > "$out/frames.txt"
+"$adb" shell dumpsys meminfo "$pkg" > "$out/memory.txt"
+"$adb" shell pidof "$pkg"

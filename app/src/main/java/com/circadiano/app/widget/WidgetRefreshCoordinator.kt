@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import com.circadiano.app.CircadianoApplication
-import com.circadiano.app.data.BackgroundWidgetWork
 import com.circadiano.app.ui.buildCircadianoState
 import com.circadiano.app.ui.loadProtocolRules
 import com.circadiano.core.location.TimezoneFallback
@@ -20,6 +19,10 @@ enum class CircadianoWidgetType { NEXT, UV, RHYTHM, COAST, SIGNAL, PRIMARY }
 
 data class InstalledWidgets(val ids: Map<CircadianoWidgetType, IntArray>) {
     val any: Boolean get() = ids.values.any { it.isNotEmpty() }
+    val needsPeriodicUpdate: Boolean get() = ids.any { (type, ids) ->
+        type != CircadianoWidgetType.SIGNAL && ids.isNotEmpty()
+    }
+    val needsNetwork: Boolean get() = needsWeather || needsMarine
     val needsWeather: Boolean get() = has(CircadianoWidgetType.NEXT) || has(CircadianoWidgetType.UV) || has(CircadianoWidgetType.PRIMARY)
     val needsMarine: Boolean get() = has(CircadianoWidgetType.COAST)
     val needsRhythmBitmap: Boolean get() = has(CircadianoWidgetType.RHYTHM)
@@ -63,8 +66,7 @@ class WidgetRefreshCoordinator(
     ): WidgetRefreshResult = WidgetRefreshLock.run {
         require(!forceNetwork || allowNetwork) { "A forced widget refresh requires network access" }
         val installed = inventory.installed()
-        if (!installed.any) {
-            BackgroundWidgetWork.setEnabled(context, false)
+        if (!installed.needsPeriodicUpdate) {
             return@run WidgetRefreshResult.NO_WIDGETS
         }
         val app = context.applicationContext as CircadianoApplication
@@ -87,15 +89,17 @@ class WidgetRefreshCoordinator(
                 } else null
                 weather?.await() to marine?.await()
             }
-            val state = buildCircadianoState(
-                container = app.container,
-                preferences = preferences,
-                signals = signals,
-                weather = results.first,
-                marine = results.second,
-                protocolRules = loadProtocolRules(app.container),
-                locationOverride = location,
-            )
+            val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                buildCircadianoState(
+                    container = app.container,
+                    preferences = preferences,
+                    signals = signals,
+                    weather = results.first,
+                    marine = results.second,
+                    protocolRules = loadProtocolRules(app.container),
+                    locationOverride = location,
+                )
+            }
             CircadianoWidgetUpdater.updateInstalled(context, state, installed, forcePng = forceNetwork)
             WidgetRefreshResult.UPDATED
         } catch (cancellation: CancellationException) {

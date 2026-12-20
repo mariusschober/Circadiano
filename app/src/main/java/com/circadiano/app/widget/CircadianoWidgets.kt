@@ -258,12 +258,12 @@ abstract class ManagedGlanceWidgetReceiver : GlanceAppWidgetReceiver() {
         super.onEnabled(context)
         // This receiver must remain exported for the launcher. Never perform network work from an
         // exported callback; the unique periodic worker performs the initial/provider refresh.
-        BackgroundWidgetWork.setEnabled(context, true)
+        BackgroundWidgetWork.reconcile(context)
     }
 
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        BackgroundWidgetWork.setEnabled(context, AndroidWidgetInventory(context).installed().any)
+        BackgroundWidgetWork.reconcile(context)
     }
 }
 

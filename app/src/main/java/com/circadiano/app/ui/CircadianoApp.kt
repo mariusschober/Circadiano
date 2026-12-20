@@ -56,6 +56,10 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
         }
     }
 
+    LaunchedEffect(route, state.preferencesLoaded, state.location) {
+        if (route == Routes.Coast && state.preferencesLoaded) viewModel.refreshMarine()
+    }
+
     LaunchedEffect(state.openRouteRequest) {
         val requested = state.openRouteRequest ?: return@LaunchedEffect
         when (requested) {
@@ -69,6 +73,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
 
     LaunchedEffect(state.openSignalSheetRequest) {
         if (state.openSignalSheetRequest) {
+            backStack = listOf(Routes.Today)
             route = Routes.Today
             forceSignalSheet = true
             viewModel.clearSignalSheetRequest()
@@ -90,10 +95,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 state = state,
                 onDayDetails = { navigate(Routes.Day) },
                 onFasting = { navigate(Routes.Fasting) },
-                onCoast = {
-                    viewModel.refreshMarine()
-                    navigate(Routes.Coast)
-                },
+                onCoast = { navigate(Routes.Coast) },
                 onRefresh = { viewModel.refreshForecast() },
                 onLocation = { navigate(Routes.Location) },
                 onLogSignal = viewModel::logSignal,
@@ -147,7 +149,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 onCapabilitiesChanged = viewModel::reconcileAlarms,
             )
 
-            Routes.Coast -> CoastScreen(state, ::goBack)
+            Routes.Coast -> CoastScreen(state, ::goBack) { viewModel.refreshMarine(force = true) }
             Routes.Location -> LocationScreen(
                 state = state,
                 onBack = ::goBack,

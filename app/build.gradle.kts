@@ -14,6 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.circadiano.app"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 26
         targetSdk = 36
         versionCode = 21
@@ -43,6 +44,11 @@ android {
 
     buildTypes {
         debug {
+            if (providers.gradleProperty("isolatedQa").orNull == "true") {
+                applicationIdSuffix = ".qa"
+                versionNameSuffix = "-qa"
+                manifestPlaceholders["appLabel"] = "Circadiano QA"
+            }
             isMinifyEnabled = false
         }
         release {

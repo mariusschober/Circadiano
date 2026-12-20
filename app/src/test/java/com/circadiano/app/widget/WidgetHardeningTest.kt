@@ -1,5 +1,6 @@
 package com.circadiano.app.widget
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +52,27 @@ class WidgetHardeningTest {
         assertFalse(ManualWidgetRefreshPolicy.accept(true, 60_000, 45_000))
         assertTrue(ManualWidgetRefreshPolicy.accept(true, 60_000, 0))
         assertTrue(ManualWidgetRefreshPolicy.accept(true, 1_000, 60_000))
+    }
+
+    @Test
+    fun `static shortcut needs no jobs and rhythm needs only local updates`() {
+        val signal = InstalledWidgets(mapOf(CircadianoWidgetType.SIGNAL to intArrayOf(1)))
+        assertFalse(signal.needsPeriodicUpdate)
+        assertFalse(signal.needsNetwork)
+        val rhythm = InstalledWidgets(signal.ids + (CircadianoWidgetType.RHYTHM to intArrayOf(2)))
+        assertTrue(rhythm.needsPeriodicUpdate)
+        assertFalse(rhythm.needsNetwork)
+        val day = InstalledWidgets(rhythm.ids + (CircadianoWidgetType.PRIMARY to intArrayOf(3)))
+        assertTrue(day.needsPeriodicUpdate)
+        assertTrue(day.needsNetwork)
+    }
+
+    @Test
+    fun `chart aspect ratio survives small large and missing launcher bounds`() {
+        assertEquals(RenderSize(320, 160), chartSize(250, 1080, 540))
+        assertEquals(RenderSize(1080, 540), chartSize(0, 1080, 540))
+        assertEquals(RenderSize(900, 280), chartSize(2048, 900, 280))
+        assertEquals(RenderSize(540, 230), chartSize(540, 1080, 460))
     }
 
     private fun inputs() = WidgetFingerprintInputs(
