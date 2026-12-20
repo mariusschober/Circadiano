@@ -1,5 +1,7 @@
 # Circadiano 0.2.2 for Android
 
+[Get it on Zapstore](https://zapstore.dev/apps/com.circadiano.app) · [GitHub download and checksums](https://github.com/mariusschober/Circadiano/releases/tag/v0.2.2) · [Screenshots](../README.md#circadiano)
+
 ## What changed
 
 **Today** opens directly on the solar day. Tap the place to change cities, the gear to open Settings or the check-in button when you want to log a signal. Returning keeps your scroll position. Forecast cards show the provider and local update time. Coast groups events by the selected city’s date.
@@ -31,7 +33,7 @@ The build named Circadiano QA installs separately as `com.circadiano.app.public.
 
 For signing, provider obligations, rights and outstanding release checks see [Zapstore readiness](zapstore-readiness.md).
 
-## Verified candidate
+## Verified release
 
 The release package is `com.circadiano.app`, code 22, version `0.2.2-public`. It installs beside the historical debug package `com.circadiano.app.public`. No settings or check-ins transfer automatically. Keep the old app if you need its data. Check for duplicate alarms if you use both.
 
@@ -41,5 +43,7 @@ The release package is `com.circadiano.app`, code 22, version `0.2.2-public`. It
 * 44 core and 75 Android JVM tests passed with no skips. All 12 instrumentation tests passed on the TCL, including Room migrations, widget layouts and deletion of synthetic data. Release lint reported 0 errors and 55 warnings. Regenerating the inventory and 101-component SBOM produced no changes.
 * The single non-debuggable APK passed Android v2 and v3 signature verification, ARM64 and 16 KB ZIP alignment checks. Preflight rejected both a wrong pin and a repeated version code.
 * The TCL accepted an in-place replacement signed by the same certificate. The installed APK matched the signed file byte for byte. The original 0.2.0 package, install and update times and APK were unchanged.
+
+On 20 December 2026 both the public GitHub APK and the APK served through Zapstore were downloaded independently, signature-checked, installed over the existing production build on the TCL and read back byte for byte. Both matched the SHA-256 above. The Zapstore download was installed via ADB. The Zapstore client installation flow was not exercised.
 
 See the [device measurements](android-review.md) and [publication status](zapstore-readiness.md).

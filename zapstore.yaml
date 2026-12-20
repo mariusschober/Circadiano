@@ -3,23 +3,28 @@ release_source: ./app/build/outputs/apk/public/release/Circadiano.apk
 metadata_sources: []
 images:
   - ./docs/screenshots/today.png
-  - ./docs/screenshots/settings.png
+  - ./docs/screenshots/widgets.png
   - ./docs/screenshots/coast.png
   - ./docs/screenshots/day.png
   - ./docs/screenshots/widgets-wide.png
+  - ./docs/screenshots/settings.png
 name: Circadiano
 license: MIT
-summary: Plan your day around local daylight, meals, focus and sleep.
+summary: Plan meals, focus and sleep around your local sunrise and sunset.
 description: |
-  See sunrise, twilight and your next planned window at a glance. Choose a city
-  from the offline city list or use approximate location. Solar times work
-  offline. Choose Open-Meteo for weather, UV, air quality and coastal forecasts,
-  MET Norway for weather and clear-sky UV where available, or Offline for
-  local calculations without forecast requests.
+  See how much daylight is left, when twilight begins and what’s next in
+  your day. Circadiano calculates solar times on your phone. Choose from
+  34,298 cities offline or use approximate location.
 
-  Set reminders, track a fast or add a home screen widget. Personal check-ins
-  stay on your device. No account, ads or analytics.
+  Set a wake alarm, plan a meal or start a fasting timer. Six resizable
+  home screen widgets put daylight, your next activity, UV, daily rhythms,
+  coastal conditions and quick check-ins within reach.
 
-  Timing suggestions and the optional protocol are for general wellness.
-  Modeled light windows do not measure exposure or determine safe time in the sun.
+  Choose Open-Meteo for weather, UV, air quality and coastal forecasts,
+  MET Norway for weather and clear-sky UV where available, or Offline
+  for local calculations without forecast requests.
+
+  Free and open source. No account, ads or analytics. Check-ins stay on
+  your phone. Timing guidance is optional and intended for general wellness.
+  Light estimates cannot measure exposure or determine safe time in the sun.
 tags: [health, lifestyle, weather]

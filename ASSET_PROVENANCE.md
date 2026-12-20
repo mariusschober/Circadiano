@@ -14,7 +14,7 @@ Updated 2026-12-20. The MIT licence covers application code. Non-code assets are
 | Room schemas under `app/schemas/` | Generated JSON metadata | Generated from repository Room entities/migrations and retained for migration verification. |
 | `app/src/main/assets/protocol/schema.json` | `ba8a28f39600efc3fe821cd9a6fa6db39773e6607b3da5d5356ecf56b04cbc77` | Repository-authored validation schema. |
 | Internal `protocol/kruse_v1.json` | `9daa785717579b2c583c99751cf4f7e8c1660ea324c74c6584367f84643a8769` | Owner-supplied source retained for internal builds. |
-| Public `protocol/kruse_v1.json` | `9e459086f31038ab10505934c30dbc4c01ff90cd5e79151244ee6e4c51d42d59` | Owner requested opt-in inclusion. Five entries from the internal pack, excluding KRUSE-004. See the [claim ledger](governance/claim-ledger.md). The review flags reflect product-owner decisions. Independent clinical review and republication rights have not been established here. |
+| Public `protocol/kruse_v1.json` | `9e459086f31038ab10505934c30dbc4c01ff90cd5e79151244ee6e4c51d42d59` | Owner requested opt-in inclusion. Five entries from the internal pack, excluding KRUSE-004. See the [claim ledger](governance/claim-ledger.md). The review flags reflect product-owner decisions. The owner confirmed distribution rights for the five included entries on 20 December 2026. Independent clinical review has not been established. |
 
 ## Offline cities added in 0.2.2
 

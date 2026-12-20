@@ -10,11 +10,12 @@
 <p align="center">
   <a href="https://github.com/mariusschober/Circadiano/actions/workflows/android-ci.yml"><img alt="Android verification" src="https://github.com/mariusschober/Circadiano/actions/workflows/android-ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-35665b"></a>
-  <a href="docs/release-0.2.2.md"><img alt="0.2.2 release candidate" src="https://img.shields.io/badge/0.2.2-release_candidate-85442e"></a>
+  <a href="https://github.com/mariusschober/Circadiano/releases/tag/v0.2.2"><img alt="Download 0.2.2" src="https://img.shields.io/badge/Android-0.2.2-35665b"></a>
 </p>
 
 <p align="center">
-  <a href="#try-it-on-android">Try it</a> ·
+  <a href="https://zapstore.dev/apps/com.circadiano.app"><strong>Get it on Zapstore</strong></a> ·
+  <a href="https://github.com/mariusschober/Circadiano/releases/download/v0.2.2/Circadiano-0.2.2-22-public-546de14.apk"><strong>Download APK</strong></a> ·
   <a href="#choose-what-goes-online">Privacy</a> ·
   <a href="#build-and-contribute">Contribute</a> ·
   <a href="docs/release-0.2.2.md">Release notes</a>
@@ -49,24 +50,19 @@ Long-press the home screen and choose **Widgets → Circadiano**. Resize a widge
   <a href="docs/screenshots/widgets-wide.png"><img width="36%" alt="Wide Next, UV, Rhythm, Coast and Add signal widgets" src="docs/screenshots/widgets-wide.png"></a>
 </p>
 
-These are real Android widgets in a temporary test host on the TCL. Your launcher's grid and margins may differ. All six compact widgets displayed content. The optimized QA build opened in a median of 249 ms over five cold starts on this phone. See [measurements and limitations](docs/android-review.md#android-16-on-the-tcl-t807d).
+These are real Android widgets in a temporary test host on the TCL. Your launcher's grid and margins may differ. See [device measurements and limitations](docs/android-review.md#android-16-on-the-tcl-t807d).
 
 ## Try it on Android
 
-**0.2.2 is a signed release candidate.** Public distribution is pending. The new production package `com.circadiano.app` installs alongside the historical debug package `com.circadiano.app.public`. Keep the old installation to preserve its local data. You can build a separate **Circadiano QA** installation today with JDK 17, Android SDK 36, Build Tools 36.0.0 and an authorized USB device.
+[**Install from Zapstore**](https://zapstore.dev/apps/com.circadiano.app) · [**Download the 0.2.2 APK**](https://github.com/mariusschober/Circadiano/releases/download/v0.2.2/Circadiano-0.2.2-22-public-546de14.apk) · [Verify the download](https://github.com/mariusschober/Circadiano/releases/tag/v0.2.2)
 
-```sh
-git clone https://github.com/mariusschober/Circadiano.git
-cd Circadiano
-adb devices -l
-./gradlew -PisolatedQa=true :app:installPublicDebug
-```
-
-Connect only the test device. QA uses `com.circadiano.app.public.qa` and keeps its data separate from the public app. If Android reports a signing conflict, preserve the existing install and check its certificate before proceeding.
+Circadiano runs on Android 8 or later. If you download the APK directly, open it on your phone. If prompted, allow your browser or file manager to install the app. You can turn that permission off again after installation.
 
 1. Choose a city from the 34,298 places bundled with the app or allow approximate location.
 2. Open **Settings → Forecast source** and choose your preferred data source.
 3. Add a widget from your launcher. Try a short test alarm while awake and keep your usual alarm enabled during testing.
+
+If you used the old debug build, keep it to preserve your data. The signed app (`com.circadiano.app`) installs alongside `com.circadiano.app.public`. Check for duplicate alarms if you use both.
 
 ## Choose what goes online
 
@@ -89,7 +85,9 @@ Circadiano uses Kotlin and Jetpack Compose. The [core module](core) contains the
 ./gradlew :app:assemblePublicRelease :app:generateDependencyInventory
 ```
 
-Gradle produces an unsigned release APK. The production key stays outside the repository. See the [Zapstore checklist](docs/zapstore-readiness.md) for signing and publication.
+For a separate **Circadiano QA** installation on an authorized USB device, run `./gradlew -PisolatedQa=true :app:installPublicDebug`. It keeps test data in `com.circadiano.app.public.qa`.
+
+Gradle produces an unsigned release APK with `assemblePublicRelease`. The production key stays outside the repository. See the [Zapstore checklist](docs/zapstore-readiness.md) for signing and publication.
 
 Found a bug? [Open an issue](https://github.com/mariusschober/Circadiano/issues/new) with your Android version, device model, steps and expected behavior. For widget issues include the launcher and widget size. Remove personal data and precise locations from screenshots and logs.
 
