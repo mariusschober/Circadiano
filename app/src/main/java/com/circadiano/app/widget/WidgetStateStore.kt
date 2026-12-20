@@ -18,6 +18,7 @@ private val Context.widgetStore by preferencesDataStore("circadiano_widgets")
 object WidgetStateStore {
     private val nextTitle = stringPreferencesKey("next_title")
     private val uvCurrent = stringPreferencesKey("uv_current")
+    private val provider = stringPreferencesKey("provider")
     private val airQuality = stringPreferencesKey("aqi")
     private val uvPeak = stringPreferencesKey("uv_peak")
     private val phaseLine = stringPreferencesKey("phase_line")
@@ -51,6 +52,7 @@ object WidgetStateStore {
         return WidgetSnapshot(
             nextTitle = values[nextTitle] ?: context.getString(R.string.widget_open_circadiano),
             uvCurrent = values[uvCurrent] ?: context.getString(R.string.value_unavailable),
+            provider = values[provider].orEmpty(),
             airQuality = values[airQuality].orEmpty(),
             uvPeak = values[uvPeak] ?: "",
             phaseLine = values[phaseLine] ?: context.getString(R.string.widget_solar_day),
@@ -76,6 +78,7 @@ object WidgetStateStore {
         context.widgetStore.edit {
             it[nextTitle] = snapshot.nextTitle
             it[uvCurrent] = snapshot.uvCurrent
+            it[provider] = snapshot.provider
             it[airQuality] = snapshot.airQuality
             it[uvPeak] = snapshot.uvPeak
             it[phaseLine] = snapshot.phaseLine
@@ -130,6 +133,7 @@ data class WidgetSnapshot(
     val nextTitle: String,
     val uvCurrent: String,
     val uvPeak: String,
+    val provider: String = "",
     val airQuality: String = "",
     val phaseLine: String,
     val temperature: String,

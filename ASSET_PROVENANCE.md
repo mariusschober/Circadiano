@@ -1,6 +1,6 @@
 # Asset provenance
 
-Audited 2026-09-03. This file records non-code assets; it does not select a licence for Circadiano.
+Audited 2026-09-03. The MIT licence covers application code. Non-code assets are recorded separately.
 
 | Asset | SHA-256 | Provenance and status |
 |---|---|---|
@@ -14,6 +14,10 @@ Audited 2026-09-03. This file records non-code assets; it does not select a lice
 | Room schemas under `app/schemas/` | Generated JSON metadata | Generated from repository Room entities/migrations and retained for migration verification. |
 | `app/src/main/assets/protocol/schema.json` | `ba8a28f39600efc3fe821cd9a6fa6db39773e6607b3da5d5356ecf56b04cbc77` | Repository-authored validation schema. |
 | Public and internal `protocol/kruse_v1.json` | `9daa785717579b2c583c99751cf4f7e8c1660ea324c74c6584367f84643a8769` | Identical authentic source files present since the initial imported commit. Health-adjacent source wording and cited references are owner-supplied; the app keeps this content opt-in. Ownership/republication rights remain an owner decision. |
+
+## Offline cities added in 0.2.2
+
+The bundled `app/src/main/assets/cities.tsv` contains 34,298 rows from [GeoNames cities15000](https://download.geonames.org/export/dump/cities15000.zip), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The input ZIP SHA-256 was `1dd52cd8b0e6017b49adae91d4a69381af7480e2f1df8883438094d1991ec9f8`. The upstream archive changes daily. Run `python3 scripts/build-city-index.py /path/to/cities15000.zip` to refresh it. The script selects names, country, rounded coordinates and time zone, orders cities by population and drops entries without a name or zone.
 
 No bundled font files were found. The unused `ui-text-google-fonts` dependency was removed; the app uses platform/Compose typography.
 

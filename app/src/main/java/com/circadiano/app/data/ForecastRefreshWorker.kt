@@ -14,6 +14,13 @@ import com.circadiano.app.widget.AndroidWidgetInventory
 import com.circadiano.app.widget.WidgetRefreshCoordinator
 import com.circadiano.app.widget.WidgetRefreshResult
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class ManualRefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
@@ -53,7 +60,20 @@ object BackgroundWidgetWork {
         )
     }
 
+    private val scheduling = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+
     fun reconcile(context: Context) {
+        val app = context.applicationContext as com.circadiano.app.CircadianoApplication
+        scheduling.launch {
+            lock.withLock {
+                val provider = app.container.preferences.preferences.first().forecastProvider
+                schedule(app, provider)
+            }
+        }
+    }
+
+    private fun schedule(context: Context, provider: ForecastProvider) {
         val manager = WorkManager.getInstance(context)
         val installed = AndroidWidgetInventory(context).installed()
         if (!installed.needsPeriodicUpdate) {
@@ -64,13 +84,13 @@ object BackgroundWidgetWork {
         val localRequest = PeriodicWorkRequestBuilder<WidgetLocalRefreshWorker>(30, TimeUnit.MINUTES)
             .build()
         manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, localRequest)
-        if (!installed.needsNetwork) {
+        if (!installed.needsNetwork || !provider.allowsBackgroundNetwork) {
             manager.cancelUniqueWork(NETWORK_WORK_NAME)
             return
         }
-        val networkRequest = PeriodicWorkRequestBuilder<ForecastRefreshWorker>(1, TimeUnit.HOURS)
+        val networkRequest = PeriodicWorkRequestBuilder<ForecastRefreshWorker>(3, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
-        manager.enqueueUniquePeriodicWork(NETWORK_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, networkRequest)
+        manager.enqueueUniquePeriodicWork(NETWORK_WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, networkRequest)
     }
 }

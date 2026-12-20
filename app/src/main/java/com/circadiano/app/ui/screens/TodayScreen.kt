@@ -69,7 +69,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalContext
+import com.circadiano.app.data.ForecastProvider
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -121,7 +122,7 @@ fun TodayScreen(
     onWakeAlarm: (Boolean, String?) -> Unit = { _, _ -> },
     onOpenSettings: () -> Unit = {},
 ) {
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val sunrise by produceState<ImageBitmap?>(null, resources) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             android.graphics.BitmapFactory.decodeResource(resources, R.drawable.circadiano_canary_sunrise)
@@ -153,7 +154,7 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item("hero") { SolarHero(state, sunrise, onLocation, onRefresh) }
-            item("weather") { TodaySection { WeatherStrip(state, onRefresh) } }
+            if (state.preferences.forecastProvider != ForecastProvider.OFFLINE) item("weather") { TodaySection { WeatherStrip(state, onRefresh) } }
             item("next") { TodaySection { NextActionCard(state, onDayDetails) } }
             item("rhythm") {
                 TodaySection {
@@ -168,7 +169,7 @@ fun TodayScreen(
             }
             item("light") { TodaySection { SpectralBlock(state) } }
             item("eating") { TodaySection { HomeEatingCard(state, onFasting) } }
-            item("coast") {
+            if (state.preferences.forecastProvider.allowsMarine) item("coast") {
                 TodaySection {
                     if (state.coastAvailable) {
                         CoastStrip(state, onCoast)
@@ -343,7 +344,7 @@ private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocatio
                 style = MaterialTheme.typography.headlineLarge,
                 color = heroText,
             )
-            Row(
+            if (state.preferences.forecastProvider != ForecastProvider.OFFLINE) Row(
                 modifier = Modifier.clickable(onClick = onRefresh).padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -465,13 +466,13 @@ private fun WeatherStrip(state: CircadianoUiState, onRefresh: () -> Unit) {
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val met = state.preferences.forecastProvider == ForecastProvider.MET_NORWAY
                     val weatherAge = Duration.between(state.weather.fetchedAt, Instant.now()).toMinutes().coerceAtLeast(0)
                     val aqiAge = state.weather.airQualityFetchedAt?.let { Duration.between(it, Instant.now()).toMinutes().coerceAtLeast(0) }
-                    Text(
+                    SourceLink(
                         stringResource(R.string.weather_provider_age, state.weather.providerName, weatherAge) +
                             (aqiAge?.let { stringResource(R.string.weather_aqi_age, it) } ?: ""),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (met) "https://www.met.no/en" else "https://open-meteo.com/",
                     )
                 }
             } else {
@@ -517,7 +518,7 @@ private fun SpectralBlock(state: CircadianoUiState) {
                 Spacer(Modifier.height(7.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     SpectralCell(
-                        label = stringResource(R.string.uv_index_label),
+                        label = if (state.preferences.forecastProvider == ForecastProvider.MET_NORWAY) "Clear-sky UV" else stringResource(R.string.uv_index_label),
                         main = state.weather?.currentUvi?.let { oneDecimal(it) } ?: "—",
                         detail = state.weather?.peakUvi?.let {
                             stringResource(

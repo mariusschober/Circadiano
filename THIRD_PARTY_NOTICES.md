@@ -6,7 +6,14 @@ This inventory covers the dependencies resolved on 2026-09-03. The exhaustive, c
 ./gradlew :app:generateDependencyInventory
 ```
 
-Circadiano's own application licence has **not** been selected. That remains an owner decision. The entries below describe third-party material only.
+Circadiano application code is MIT-licensed. Third-party components and data retain their own terms.
+
+## Data
+
+* [GeoNames](https://www.geonames.org/) provides the [cities15000 extract](https://download.geonames.org/export/dump/cities15000.zip) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The offline index selects columns, lowercases ASCII names, sorts by population and rounds coordinates. Online geocoding uses the same source through Open-Meteo.
+* [Open-Meteo](https://open-meteo.com/en/licence) provides forecast data under CC BY 4.0. Air quality includes [CAMS ENSEMBLE](https://open-meteo.com/en/docs/air-quality-api). [Marine models](https://open-meteo.com/en/docs/marine-weather-api) include Copernicus Marine Service. The app converts units, rounds readings, presents hourly samples and derives sea-level trends and extrema. Marine estimates are unsuitable for navigation.
+* [MET Norway](https://api.met.no/doc/TermsOfService) provides [Locationforecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation) under CC BY 4.0. Circadiano selects forecast samples, converts UTC to local time and formats units. Clear-sky UV is distinct from observed exposure.
+* These licences cover data. The hosted services have their own usage terms. No provider endorses Circadiano.
 
 ## Runtime code
 

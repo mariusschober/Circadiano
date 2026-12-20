@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Interactive local signing only. No publication or signing credentials in Gradle.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${ANDROID_HOME:?Set ANDROID_HOME}" "${KEYSTORE:?Set KEYSTORE to the existing owner keystore}"
+: "${KEY_ALIAS:?Set KEY_ALIAS}" "${TRUSTED_CERT_SHA256:?Set the independently verified certificate SHA-256}"
+: "${LAST_CODE:?Set the last published code or 0 for a verified first publication}"
+dir=app/build/outputs/apk/public/release
+out="$dir/Circadiano.apk"
+if [[ -e "$out" ]]; then
+    echo "Archive the previous signed APK before preparing another one." >&2
+    exit 1
+fi
+[[ -f "$KEYSTORE" ]] || { echo "Owner keystore unavailable" >&2; exit 1; }
+./gradlew :core:test :app:testPublicDebugUnitTest :app:lintPublicRelease :app:assemblePublicRelease
+stage=$(mktemp -d "$dir/.signing.XXXXXX")
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+    --v4-signing-enabled false --out "$stage/candidate.apk" "$dir/app-public-release-unsigned.apk"
+scripts/check-zapstore-apk "$stage/candidate.apk" "$LAST_CODE" "$TRUSTED_CERT_SHA256"
+mv -n "$stage/candidate.apk" "$out"
+rmdir "$stage"
+echo "Verified $out. Run zsp check before claiming or publishing."

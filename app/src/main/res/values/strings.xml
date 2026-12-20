@@ -121,9 +121,9 @@
     <string name="uv_peak">peak %1$s · %2$s</string>
     <string name="uv_peak_cached">cached · peak %1$s · %2$s</string>
     <string name="forecast_offline">forecast offline</string>
-    <string name="model_and_provider_note">UVA, UVB and D-effective times are deterministic geometric models from solar elevation. Forecast UV is shown separately. Forecasts and place search use Open-Meteo. Air quality comes from CAMS ENSEMBLE via Open-Meteo. Forecast data is displayed with local units and rounded values under CC BY 4.0.</string>
+    <string name="model_and_provider_note">UVA, UVB and D-effective times are deterministic geometric models from solar elevation. Forecast UV is shown separately. Weather uses your selected provider. MET Norway UV assumes clear skies. Optional online city search uses Open-Meteo. Air quality comes from CAMS ENSEMBLE via Open-Meteo. Forecast data is displayed with local units and rounded values under CC BY 4.0.</string>
     <string name="delete_personal_data_title">Delete personal data?</string>
-    <string name="delete_personal_data_contract">This stops ringing, cancels alarms, snoozes, notifications and background work, then removes signals, reminders, fasting and sleep settings, saved location, forecast caches, widget snapshots and protocol opt-in. Theme choice is retained.</string>
+    <string name="delete_personal_data_contract">This stops ringing, cancels alarms, snoozes, notifications and background work, then removes signals, reminders, fasting and sleep settings, saved location, forecast caches, widget snapshots and protocol opt-in. Theme and forecast source are retained.</string>
     <string name="action_delete">Delete</string>
     <string name="wake_status_detail">%1$s · %2$s · %3$s</string>
     <string name="reminder_edit">Edit reminder</string>
@@ -204,7 +204,7 @@
     <string name="coast_extremum_value">%1$s · %2$.2f m</string>
     <string name="coast_sea_level_now">Modeled sea level now %1$.2f m</string>
     <string name="coast_freshness">Model grid %1$.1f km away · refreshed %2$d min ago</string>
-    <string name="coast_attribution">Model estimate—not for navigation. Marine data: Open-Meteo.</string>
+    <string name="coast_attribution">Model estimates from Open-Meteo, including Copernicus Marine Service. Unsuitable for navigation.</string>
     <string name="spectral_model_definition">UVA uses 10° apparent solar elevation; UVB 35°; D-effective UV 45°. These deterministic geometric windows are not spectral measurements; forecast UVI is shown separately and never moves their reminder anchors.</string>
     <string name="settings_recommendation_title">Show one recommended action</string>
     <string name="settings_recommendation_detail">Uses solar timing, forecast and signals</string>

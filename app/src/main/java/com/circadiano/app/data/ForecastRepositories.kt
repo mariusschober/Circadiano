@@ -31,17 +31,31 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 // Widgets redraw local time/model state every 30 minutes; provider refresh is deliberately slower.
-private const val WEATHER_CACHE_FRESH_MINUTES = 60L
-private const val AQI_CACHE_FRESH_MINUTES = 60L
+private const val WEATHER_CACHE_FRESH_MINUTES = 180L
+private const val AQI_CACHE_FRESH_MINUTES = 360L
 
 fun interface ForecastHttpClient {
     suspend fun get(url: String): String
+    suspend fun request(url: String, modified: String?): ForecastResponse = ForecastResponse(get(url))
 }
 
-class SafeForecastHttpClient : ForecastHttpClient {
-    override suspend fun get(url: String): String = withContext(Dispatchers.IO) {
+data class ForecastResponse(
+    val body: String?,
+    val expires: Long = 0,
+    val modified: String? = null,
+)
+
+class SafeForecastHttpClient(private val cache: CacheDao? = null) : ForecastHttpClient {
+    override suspend fun get(url: String) = requireNotNull(request(url, null).body)
+
+    override suspend fun request(url: String, modified: String?): ForecastResponse = withContext(Dispatchers.IO) {
         val parsed = URL(url)
         require(parsed.protocol == "https") { "Forecast transport must use HTTPS" }
+        val limitKey = "cooldown:${parsed.host}"
+        val previous = cache?.get(limitKey)
+        val now = System.currentTimeMillis()
+        val until = previous?.payload?.substringBefore(',')?.toLongOrNull() ?: 0L
+        if (now < until) error("Provider is rate limited")
         val connection = parsed.openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 8_000
@@ -49,8 +63,20 @@ class SafeForecastHttpClient : ForecastHttpClient {
             connection.requestMethod = "GET"
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", "Circadiano/${BuildConfig.VERSION_NAME} (personal Android app)")
-            if (connection.responseCode !in 200..299) error("Provider returned ${connection.responseCode}")
+            connection.setRequestProperty("User-Agent", "Circadiano/${BuildConfig.VERSION_NAME} (https://github.com/mariusschober/Circadiano)")
+            if (!modified.isNullOrBlank()) connection.setRequestProperty("If-Modified-Since", modified)
+            val status = connection.responseCode
+            if (status == 429 || status == 503) {
+                val count = if (previous != null && now - previous.fetchedAtEpochMillis < 86_400_000L) {
+                    previous.payload.substringAfter(',').toIntOrNull() ?: 0
+                } else 0
+                val next = retryAt(now, count, connection.getHeaderField("Retry-After"))
+                cache?.put(ForecastCacheEntity(limitKey, "$next,${count + 1}", now))
+            }
+            if (status == 304 && modified != null) {
+                return@withContext ForecastResponse(null, connection.expiration, modified)
+            }
+            if (status !in 200..299) error("Provider returned $status")
             val contentType = connection.contentType.orEmpty().lowercase()
             require(contentType.startsWith("application/json") || contentType.contains("+json")) {
                 "Unexpected forecast content type"
@@ -68,7 +94,10 @@ class SafeForecastHttpClient : ForecastHttpClient {
                     require(total <= MAX_RESPONSE_BYTES) { "Forecast response exceeded size limit" }
                     output.write(buffer, 0, read)
                 }
-                output.toString(Charsets.UTF_8.name())
+                ForecastResponse(
+                    output.toString(Charsets.UTF_8.name()), connection.expiration,
+                    connection.getHeaderField("Last-Modified"),
+                )
             }
         } finally {
             connection.disconnect()
@@ -80,6 +109,17 @@ class SafeForecastHttpClient : ForecastHttpClient {
     }
 }
 
+internal fun retryAt(now: Long, failures: Int, header: String?): Long {
+    val backoff = now + minOf(3_600_000L, 60_000L shl failures.coerceIn(0, 6))
+    val delaySeconds = header?.trim()?.toLongOrNull()
+    val server = if (delaySeconds != null) now + delaySeconds.coerceIn(0L, 604800L) * 1000
+    else runCatching {
+        java.time.ZonedDateTime.parse(header, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+            .toInstant().toEpochMilli()
+    }.getOrDefault(0L)
+    return maxOf(backoff, server)
+}
+
 class WeatherRepository(
     private val cacheDao: CacheDao,
     private val http: ForecastHttpClient = SafeForecastHttpClient(),
@@ -87,10 +127,19 @@ class WeatherRepository(
 ) {
     private val loadMutex = Mutex()
 
-    suspend fun loadCached(location: LocationSnapshot): WeatherSnapshot? {
+    private val met = MetNorway(cacheDao, http, clock)
+
+    suspend fun loadCached(
+        location: LocationSnapshot, provider: ForecastProvider = ForecastProvider.OPEN_METEO,
+    ): WeatherSnapshot? {
+        when (provider) {
+            ForecastProvider.OFFLINE -> return null
+            ForecastProvider.MET_NORWAY -> return met.cached(location)
+            ForecastProvider.OPEN_METEO -> Unit
+        }
         val roundedLat = round(location.latitude * 50.0) / 50.0
         val roundedLon = round(location.longitude * 50.0) / 50.0
-        val cached = cacheDao.get(weatherKey(roundedLat, roundedLon, location.timeZoneId)) ?: return null
+        val cached = cacheDao.get(weatherKey(roundedLat, roundedLon, location.timeZoneId))?.takeIf { it.isFresh(clock(), 48 * 60L) } ?: return null
         return parseWeather(
             cached.payload,
             location.timeZoneId,
@@ -99,7 +148,15 @@ class WeatherRepository(
         )
     }
 
-    suspend fun load(location: LocationSnapshot, force: Boolean = false): Result<WeatherSnapshot> = loadMutex.withLock { forecastResult {
+    suspend fun load(
+        location: LocationSnapshot, force: Boolean = false,
+        provider: ForecastProvider = ForecastProvider.OPEN_METEO,
+    ): Result<WeatherSnapshot> = loadMutex.withLock { forecastResult {
+        when (provider) {
+            ForecastProvider.OFFLINE -> error("Forecast access disabled")
+            ForecastProvider.MET_NORWAY -> return@forecastResult met.load(location, force)
+            ForecastProvider.OPEN_METEO -> Unit
+        }
         val roundedLat = round(location.latitude * 50.0) / 50.0
         val roundedLon = round(location.longitude * 50.0) / 50.0
         val key = weatherKey(roundedLat, roundedLon, location.timeZoneId)
@@ -120,7 +177,7 @@ class WeatherRepository(
                 parsed
             }
         }.getOrElse { error ->
-            val fallback = cached ?: throw error
+            val fallback = cached?.takeIf { it.isFresh(clock(), 48 * 60L) } ?: throw error
             parseWeather(
                 fallback.payload,
                 location.timeZoneId,
@@ -146,6 +203,7 @@ class WeatherRepository(
         cacheDao.get(airQualityKey(lat, lon))?.let(::parseAirQuality)
 
     private fun parseAirQuality(entry: ForecastCacheEntity): AirQualityValue? {
+        if (!entry.isFresh(clock(), 24 * 60L)) return null
         val current = JSONObject(entry.payload).optJSONObject("current") ?: return null
         val european = current.nullableDouble("european_aqi")?.toInt()
         val value = if (european != null) european to "EAQI" else {
@@ -161,19 +219,28 @@ class WeatherRepository(
         val current = root.getJSONObject("current")
         val daily = root.optJSONObject("daily")
         val hourly = root.optJSONObject("hourly")
-        val observedAt = current.optString("time")?.takeIf(String::isNotBlank)
-            ?.let { LocalDateTime.parse(it).atZone(zone).toInstant() } ?: clock()
+        val observedAt = clock()
+        val hour = observedAt.atZone(zone).withMinute(0).withSecond(0).withNano(0)
+        val hourIndex = hourly?.optJSONArray("time")?.let { times ->
+            (0 until times.length()).find { times.optString(it) == hour.toLocalDateTime().toString() }
+        }
+        fun hourlyValue(key: String) = hourIndex?.let { hourly.optJSONArray(key)?.nullableDouble(it) }
+        val dayIndex = daily?.optJSONArray("time")?.let { days ->
+            (0 until days.length()).find { days.optString(it) == hour.toLocalDate().toString() } ?: -1
+        } ?: 0
         return WeatherSnapshot(
             observedAt = observedAt,
             fetchedAt = fetchedAt,
-            currentTemperatureC = current.nullableDouble("temperature_2m"),
-            minimumTemperatureC = daily?.optJSONArray("temperature_2m_min")?.nullableDouble(0),
-            maximumTemperatureC = daily?.optJSONArray("temperature_2m_max")?.nullableDouble(0),
-            weatherCode = current.nullableInt("weather_code"),
-            cloudPercent = current.nullableInt("cloud_cover"),
-            precipitationProbabilityPercent = current.nullableInt("precipitation_probability"),
+            currentTemperatureC = hourlyValue("temperature_2m") ?: current.nullableDouble("temperature_2m"),
+            minimumTemperatureC = daily?.optJSONArray("temperature_2m_min")?.nullableDouble(dayIndex),
+            maximumTemperatureC = daily?.optJSONArray("temperature_2m_max")?.nullableDouble(dayIndex),
+            weatherCode = hourlyValue("weather_code")?.toInt() ?: current.nullableInt("weather_code"),
+            cloudPercent = hourlyValue("cloud_cover")?.toInt() ?: current.nullableInt("cloud_cover"),
+            precipitationProbabilityPercent = hourlyValue("precipitation_probability")?.toInt() ?: current.nullableInt("precipitation_probability"),
             hourlyCloudPercent = hourly.timedValues("time", "cloud_cover", zone),
-            hourlyUvi = hourly.timedValues("time", "uv_index", zone),
+            hourlyUvi = hourly.timedValues("time", "uv_index", zone).takeIf { values ->
+                values.any { Duration.between(it.at.toInstant(), observedAt).abs() <= Duration.ofHours(1) }
+            }.orEmpty(),
             airQualityIndex = aqi?.value,
             airQualityScale = aqi?.scale,
             airQualityFetchedAt = aqi?.fetchedAt,
@@ -182,8 +249,8 @@ class WeatherRepository(
     }
 
     private fun weatherUrl(lat: Double, lon: Double) = "${BuildConfig.WEATHER_BASE_URL}/v1/forecast?latitude=$lat&longitude=$lon" +
-        "&current=temperature_2m,weather_code,cloud_cover,precipitation_probability" +
-        "&hourly=uv_index,cloud_cover&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2"
+        "&current=temperature_2m,weather_code,cloud_cover" +
+        "&hourly=uv_index,cloud_cover,temperature_2m,weather_code,precipitation_probability&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2"
 
     private fun airQualityUrl(lat: Double, lon: Double) = "${BuildConfig.AIR_QUALITY_BASE_URL}/v1/air-quality?latitude=$lat&longitude=$lon" +
         "&current=european_aqi,us_aqi&timezone=auto"
@@ -204,7 +271,7 @@ class MarineRepository(
     suspend fun loadCached(location: LocationSnapshot): MarineSnapshot? {
         val roundedLat = round(location.latitude * 50.0) / 50.0
         val roundedLon = round(location.longitude * 50.0) / 50.0
-        val cached = cacheDao.get(marineKey(roundedLat, roundedLon, location.timeZoneId)) ?: return null
+        val cached = cacheDao.get(marineKey(roundedLat, roundedLon, location.timeZoneId))?.takeIf { it.isFresh(clock(), 48 * 60L) } ?: return null
         return parseMarine(cached.payload, location, Instant.ofEpochMilli(cached.fetchedAtEpochMillis))
     }
 
@@ -224,7 +291,7 @@ class MarineRepository(
                 cacheDao.put(ForecastCacheEntity(key, payload, loadedAt.toEpochMilli()))
             }
         }.getOrElse { error ->
-            val fallback = cached ?: throw error
+            val fallback = cached?.takeIf { it.isFresh(clock(), 48 * 60L) } ?: throw error
             parseMarine(fallback.payload, location, Instant.ofEpochMilli(fallback.fetchedAtEpochMillis))
         }
     } }
@@ -290,7 +357,7 @@ private fun ForecastCacheEntity?.isFresh(now: Instant, minutes: Long): Boolean {
     return !age.isNegative && age < Duration.ofMinutes(minutes)
 }
 
-private suspend fun <T> forecastResult(block: suspend () -> T): Result<T> = try {
+internal suspend fun <T> forecastResult(block: suspend () -> T): Result<T> = try {
     Result.success(block())
 } catch (cancellation: CancellationException) {
     throw cancellation
@@ -313,7 +380,7 @@ private fun JSONObject?.timedValues(timeKey: String, valueKey: String, zone: Zon
 
 private fun JSONObject.nullableDouble(key: String): Double? = if (isNull(key) || !has(key)) null else getDouble(key)
 private fun JSONObject.nullableInt(key: String): Int? = if (isNull(key) || !has(key)) null else getInt(key)
-private fun org.json.JSONArray.nullableDouble(index: Int): Double? = if (index >= length() || isNull(index)) null else getDouble(index)
+private fun org.json.JSONArray.nullableDouble(index: Int): Double? = if (index < 0 || index >= length() || isNull(index)) null else getDouble(index)
 
 private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
     val radius = 6371.0

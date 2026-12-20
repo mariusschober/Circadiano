@@ -66,7 +66,7 @@ data class WeatherSnapshot(
         }
 
     val isStale: Boolean
-        get() = Duration.between(fetchedAt, Instant.now()).toMinutes() > 90
+        get() = Duration.between(fetchedAt, Instant.now()).toMinutes() >= 180
 }
 
 enum class MarineTrend { RISING, FALLING, STEADY, UNKNOWN }

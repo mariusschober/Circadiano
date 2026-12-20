@@ -1,8 +1,8 @@
 # Circadiano Android
 
-Circadiano is a native, offline-first circadian day compass anchored to local solar time. It combines local astronomy with optional Open-Meteo weather, UV, AQI, and Coast context; configurable eating, focus, workout, and sleep windows; personal signals; reminders; a wake alarm; a fasting timer; and home-screen widgets.
+Circadiano is a native, offline-first circadian day compass anchored to local solar time. It combines local astronomy with optional Open-Meteo or MET Norway forecasts, offline city search, configurable eating, focus, workout, and sleep windows; personal signals; reminders; a wake alarm; a fasting timer; and home-screen widgets.
 
-For the latest changes, see the [Android review and device checks](docs/android-review.md) and [Zapstore release audit](docs/zapstore-readiness.md). The APK under `dist/` is a historical debug build.
+See the [0.2.2 release notes](docs/release-0.2.2.md), the [Android review and device checks](docs/android-review.md) and [Zapstore release audit](docs/zapstore-readiness.md). The APK under `dist/` is a historical debug build.
 
 ## Daily shape
 
@@ -32,7 +32,11 @@ See [Alarm reliability](docs/alarm-reliability.md), [hardening report](docs/mast
 - No account, backend, cloud sync, advertising, analytics, Google Play Services, background location, or precise-location request.
 - Local solar/circadian calculations remain useful offline.
 - Approximate foreground location and place search are optional.
-- Open-Meteo is contacted directly only for current personal use; coordinates are rounded before forecast requests.
+- Settings → Forecast source offers Open-Meteo (default), MET Norway and Offline. The forecast provider sees the device IP address and coordinates rounded to 0.02°. No developer proxy or embedded API key is used.
+- Open-Meteo supports forecast UV, air quality and optional marine data. Forecast and marine refreshes normally reuse three hours of cache. Air quality uses six hours. Manual updates may refresh sooner.
+- MET Norway provides foreground weather and clear-sky UV where available. Widgets use the saved forecast without polling MET Norway. Air quality and Coast are unavailable in this mode.
+- Offline disables forecast and online place requests. The bundled GeoNames city search works in every mode. Online search requires selecting Open-Meteo and explicitly choosing Online on the Location screen.
+- See the [privacy statement](docs/privacy-policy.md) for what each provider receives and stores.
 - Protocol content is opt-in and public builds filter unapproved rules. Missing source content is a visible diagnostic, not an invented or silently empty pack.
 - UVA, UVB, and Vitamin-D-effective times are deterministic modeled geometric windows. Forecast UVI is shown as separate environmental context and does not silently move those named reminder anchors.
 - Circadiano does not diagnose, treat, or infer disease.
@@ -56,7 +60,7 @@ Generate the checked dependency inventory and CycloneDX SBOM with:
 ./gradlew :app:generateDependencyInventory
 ```
 
-Public and internal flavors keep application IDs `com.circadiano.app.public` and `com.circadiano.app.internal`. The hardened source is versionCode 21/versionName 0.2.1 (plus its flavor suffix). Release APKs produced by this source tree are unsigned unless an owner-controlled signing configuration is supplied outside the repository.
+Public and internal flavors keep application IDs `com.circadiano.app.public` and `com.circadiano.app.internal`. The hardened source is versionCode 22/versionName 0.2.2 (plus its flavor suffix). Release APKs produced by this source tree are unsigned unless an owner-controlled signing configuration is supplied outside the repository.
 
 ## APK provenance
 
@@ -66,4 +70,4 @@ Never install over the owner’s existing app until its installed package name a
 
 ## Ownership decisions
 
-Circadiano’s application licence, production signing identity, and the sunrise image’s public-distribution rights remain owner decisions. Optional future publication gates are deliberately separated in [the publication checklist](docs/play-release-checklist.md).
+Circadiano source code uses the [MIT licence](LICENSE). Data, dependencies and other assets retain their own terms. See [third-party notices](THIRD_PARTY_NOTICES.md) and [asset provenance](ASSET_PROVENANCE.md). The [Zapstore checklist](docs/zapstore-readiness.md) covers signing and remaining owner checks.

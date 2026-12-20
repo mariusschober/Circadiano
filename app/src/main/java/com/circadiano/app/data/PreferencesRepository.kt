@@ -22,6 +22,7 @@ private val Context.dataStore by preferencesDataStore(name = "circadiano_prefere
 enum class ThemePreference { SYSTEM, LIGHT, DARK }
 
 data class AppPreferences(
+    val forecastProvider: ForecastProvider = ForecastProvider.OPEN_METEO,
     val theme: ThemePreference = ThemePreference.SYSTEM,
     val fastingHours: Int = 18,
     val eatingHours: Int = 6,
@@ -45,6 +46,7 @@ data class AppPreferences(
 
 class PreferencesRepository(private val context: Context) {
     private object Keys {
+        val provider = stringPreferencesKey("forecast_provider")
         val theme = stringPreferencesKey("theme")
         val fastingHours = intPreferencesKey("fasting_hours")
         val eatingHours = intPreferencesKey("eating_hours")
@@ -90,6 +92,7 @@ class PreferencesRepository(private val context: Context) {
             )
         } else null
         AppPreferences(
+            forecastProvider = ForecastProvider.restore(values[Keys.provider]),
             theme = values[Keys.theme]?.let { runCatching { ThemePreference.valueOf(it) }.getOrNull() } ?: ThemePreference.SYSTEM,
             fastingHours = values[Keys.fastingHours] ?: 18,
             eatingHours = values[Keys.eatingHours] ?: 6,
@@ -114,6 +117,8 @@ class PreferencesRepository(private val context: Context) {
             reminderStorageDiagnostic = values[Keys.remindersCorrupt],
         )
     }
+
+    suspend fun setProvider(provider: ForecastProvider) = context.dataStore.edit { it[Keys.provider] = provider.name }
 
     suspend fun setTheme(theme: ThemePreference) = context.dataStore.edit { it[Keys.theme] = theme.name }
 
@@ -217,7 +222,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun clearPersonalPreferences() = context.dataStore.edit { values ->
         val theme = values[Keys.theme]
+        val provider = values[Keys.provider]
         values.clear()
+        if (provider != null) values[Keys.provider] = provider
         if (theme != null) values[Keys.theme] = theme
     }
 

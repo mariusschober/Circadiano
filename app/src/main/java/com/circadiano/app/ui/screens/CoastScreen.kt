@@ -105,6 +105,7 @@ fun CoastScreen(state: CircadianoUiState, onBack: () -> Unit, onRetry: () -> Uni
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SourceLink("Open-Meteo · Marine model credits", "https://open-meteo.com/en/docs/marine-weather-api")
             Text(stringResource(R.string.coast_attribution), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

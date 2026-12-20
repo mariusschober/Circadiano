@@ -40,18 +40,19 @@ fun LocationScreen(
     state: CircadianoUiState,
     onBack: () -> Unit,
     onApproximate: () -> Unit,
-    onSearch: (String) -> Unit,
+    onSearch: (String, Boolean) -> Unit,
     onChoose: (PlaceResult) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf("") }
+    var online by rememberSaveable(state.preferences.forecastProvider) { mutableStateOf(false) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val canSearch = query.trim().length >= 2 && (!state.placeSearchLoading || query.trim() != submitted)
     val submit = {
         if (canSearch) {
             submitted = query.trim()
             focus.clearFocus()
-            onSearch(submitted)
+            onSearch(submitted, online)
         }
     }
     Scaffold(topBar = { ScreenHeader("Location", onBack, "Approximate access is enough") }) { padding ->
@@ -76,12 +77,25 @@ fun LocationScreen(
             }
 
             Text("Or search for a place", style = MaterialTheme.typography.titleMedium)
+            if (state.preferences.forecastProvider == com.circadiano.app.data.ForecastProvider.OPEN_METEO) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(false, true).forEach { remote ->
+                        androidx.compose.material3.FilterChip(
+                            selected = online == remote,
+                            onClick = { online = remote; submitted = "" },
+                            label = { Text(if (remote) "Online" else "On device") },
+                        )
+                    }
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("City or region") },
-                supportingText = { Text("Enter at least two characters. Search sends this text to Open-Meteo.") },
+                supportingText = {
+                    Text(if (online) "Search sends your query to Open-Meteo." else "Search 34,000+ cities offline. Enter at least two characters.")
+                },
                 singleLine = true,
                 trailingIcon = {
                     if (state.placeSearchLoading && submitted == query.trim()) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -93,6 +107,8 @@ fun LocationScreen(
             Button(onClick = submit, enabled = canSearch, modifier = Modifier.fillMaxWidth()) {
                 Text("Search")
             }
+            SourceLink("Cities by GeoNames", "https://www.geonames.org/")
+            if (online) SourceLink("Search by Open-Meteo", "https://open-meteo.com/")
             if (submitted.isNotBlank() && submitted == query.trim()) {
                 state.placeSearchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 state.placeResults.forEach { place ->

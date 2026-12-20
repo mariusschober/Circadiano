@@ -80,6 +80,7 @@ fun SettingsScreen(
     canShowInternalProtocol: Boolean,
     onBack: () -> Unit,
     onTheme: (ThemePreference) -> Unit,
+    onProvider: (com.circadiano.app.data.ForecastProvider) -> Unit,
     onLocation: () -> Unit,
     onFasting: () -> Unit,
     onReminders: () -> Unit,
@@ -143,6 +144,8 @@ fun SettingsScreen(
                     Text(DisplayUnits.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+
+            ForecastSettings(state.preferences.forecastProvider, onProvider)
 
             SectionLabel("DAY MODEL")
             Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
@@ -488,9 +491,12 @@ fun SettingsScreen(
             Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(
-                        "No account. Optional signals stay in private app storage for 30 days. Rounded coordinates are used only for weather, air quality and marine requests. A place-search phrase is sent to Open-Meteo only when you choose to search.",
+                        "No account. Optional signals stay in private app storage for 30 days. Rounded coordinates are used only for weather, air quality and marine requests. A place-search phrase is sent to Open-Meteo only when you select Online and search.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    SourceLink("Forecast data licence · CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
+                    SourceLink("City data · GeoNames", "https://www.geonames.org/")
+                    SourceLink("Circadiano · MIT source code", "https://github.com/mariusschober/Circadiano")
                     state.deletionMessage?.let { message ->
                         Text(message, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
                     }

@@ -31,13 +31,15 @@ class CircadianoApplication : Application() {
         val database = Room.databaseBuilder(this, AppDatabase::class.java, "circadiano.db")
             .addMigrations(*AppDatabase.MIGRATIONS.toTypedArray())
             .build()
+        val http = com.circadiano.app.data.SafeForecastHttpClient(database.cacheDao())
         container = AppContainer(
             preferences = PreferencesRepository(this),
             signals = SignalRepository(database.signalDao()),
-            weather = WeatherRepository(database.cacheDao()),
-            marine = MarineRepository(database.cacheDao()),
+            weather = WeatherRepository(database.cacheDao(), http),
+            marine = MarineRepository(database.cacheDao(), http),
             protocols = ProtocolRepository(this),
-            places = PlaceSearchRepository(),
+            places = PlaceSearchRepository(http),
+            cities = com.circadiano.app.data.OfflineCities { assets.open("cities.tsv") },
             occurrences = RoomOccurrenceStore(database.alarmOccurrenceDao()),
             caches = database.cacheDao(),
         )
@@ -86,6 +88,7 @@ data class AppContainer(
     val marine: MarineRepository,
     val protocols: ProtocolRepository,
     val places: PlaceSearchRepository,
+    val cities: com.circadiano.app.data.OfflineCities,
     val occurrences: OccurrenceStore,
     val caches: com.circadiano.app.data.CacheDao,
 )

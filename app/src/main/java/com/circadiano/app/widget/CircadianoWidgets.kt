@@ -80,14 +80,15 @@ class NextActionWidget : GlanceAppWidget() {
 class UvIndexWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val snapshot = WidgetStateStore.read(context)
-        val label = context.getString(R.string.widget_label_uv_index)
+        val label = if (snapshot.provider == "MET Norway") "CLEAR-SKY UV" else context.getString(R.string.widget_label_uv_index)
         val fallback = context.getString(R.string.widget_forecast)
         provideContent {
             HeroCard(
                 context = context,
                 label = label,
                 title = snapshot.uvCurrent,
-                subtitle = snapshot.uvPeak.ifBlank { fallback },
+                subtitle = if (snapshot.provider == "Offline") "Offline" else snapshot.uvPeak.ifBlank { fallback },
+                source = snapshot.provider,
                 accent = Violet,
                 largeTitle = true,
             )
@@ -155,6 +156,7 @@ class CoastWidget : GlanceAppWidget() {
                         .fillMaxSize()
                         .background(ColorProvider(Sand, Night))
                         .clickable(actionStartActivity(WidgetIntents.launch(context, route = "coast"))),
+                    contentAlignment = Alignment.TopEnd,
                 ) {
                     Image(
                         provider = ImageProvider(coastBmp),
@@ -162,13 +164,20 @@ class CoastWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.fillMaxSize().padding(4.dp),
                         contentScale = ContentScale.Fit,
                     )
+                    Text(
+                        "Open-Meteo",
+                        style = TextStyle(color = ColorProvider(Color(0xFF435348), Moon), fontSize = 10.sp),
+                        modifier = GlanceModifier.padding(4.dp).clickable(actionStartActivity(
+                            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://open-meteo.com/en/docs/marine-weather-api")),
+                        )),
+                    )
                 }
             } else {
                 HeroCard(
                     context = context,
                     label = label,
-                    title = nearSea,
-                    subtitle = nearSeaDetail,
+                    title = if (snapshot.provider == "Open-Meteo") nearSea else "Coast uses Open-Meteo",
+                    subtitle = if (snapshot.provider == "Open-Meteo") nearSeaDetail else "Choose a forecast source in Settings",
                     accent = Moss,
                     route = "coast",
                 )
@@ -202,6 +211,7 @@ private fun HeroCard(
     title: String,
     subtitle: String?,
     accent: Color,
+    source: String = "",
     largeTitle: Boolean = false,
     openSignal: Boolean = false,
     route: String? = null,
@@ -241,6 +251,11 @@ private fun HeroCard(
                 ),
                 maxLines = 3,
             )
+            if (source == "Open-Meteo" || source == "MET Norway") {
+                val url = if (source == "Open-Meteo") "https://open-meteo.com/" else "https://www.met.no/en"
+                Text(source, style = TextStyle(color = muted, fontSize = 11.sp),
+                    modifier = GlanceModifier.clickable(actionStartActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))))
+            }
             if (!subtitle.isNullOrBlank()) {
                 Spacer(GlanceModifier.height(4.dp))
                 Text(

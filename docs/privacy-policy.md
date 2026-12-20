@@ -1,6 +1,6 @@
 # Circadiano privacy and local-data statement
 
-Last updated: 3 September 2026
+Android 0.2.2 · Draft for publisher review
 
 Circadiano is a personal general-wellness timing app. It requires no account and contains no advertising, behavioral analytics, crash-reporting SDK, cloud synchronization, or social feature.
 
@@ -18,19 +18,21 @@ Health-adjacent app data, widget images, and export staging paths are excluded f
 
 Settings > Delete Personal Data invokes one awaited purge. It stops alarm ringing; cancels persisted parent, wake, snooze, and test-alarm PendingIntents; removes the occurrence ledger; cancels Circadiano notifications and WorkManager jobs; deletes personal signals, reminders, fasting state, wake/sleep settings, saved location, protocol opt-in, forecast/marine caches, widget DataStore/shared-preference snapshots, rendered widget images, cache files, and private export staging; then repaints installed widgets into an empty state.
 
-The selected theme is deliberately retained as a non-personal display choice. The purge checks an explicit inspectable postcondition. Instrumentation source covers this transaction, but device execution still requires an Android emulator or test device.
+The theme and forecast source are retained so deleting data cannot silently re-enable network access. The purge checks an explicit inspectable postcondition. Instrumentation source covers this transaction, but device execution still requires an Android emulator or test device.
 
 ## Forecast and place requests
 
-Solar and twilight timing is calculated locally and continues offline. When forecast context is needed, Circadiano rounds latitude and longitude to roughly 0.02 degrees before sending HTTPS requests to Open-Meteo. Weather, AQI, and marine requests do not include personal signals, reminders, an advertising identifier, or an app-specific device identifier. A Circadiano User-Agent identifies the application.
+Solar times and the bundled [GeoNames](https://www.geonames.org/) city search work on the device. Settings → Forecast source controls the app’s online requests. An online provider sees the device’s public IP address and a Circadiano version identifier. Forecast requests include latitude and longitude rounded to the nearest 0.02 degrees. They do not include signals, reminders or an advertising identifier.
 
-AQI has an independent cache/freshness policy. Marine data is requested only when Coast is visible or a Coast widget is installed. Cached values remain available after provider failure and are labeled with provider and fetch age.
+* **Open-Meteo** is the default. The app may fetch weather, UV and air quality on launch, including for the estimated region before you choose a city. Coast requests run when you open Coast or install its widget. Relevant widgets may refresh online every three hours. Manual refresh can request newer data. Choosing Online on the Location screen sends the submitted search text to the Open-Meteo geocoding service. [Open-Meteo](https://open-meteo.com/en/terms) says its troubleshooting logs can contain coordinates and are deleted after 90 days.
+* **MET Norway** fetches weather and, where available, clear-sky UV while the app is in use. Its widgets read the saved forecast. No automatic fallback to Open-Meteo occurs. [MET Norway](https://api.met.no/doc/TermsOfService) logs IP addresses and may log requested coordinates. Air quality, Coast and online place search are disabled.
+* **Offline** disables forecast and online place requests. On-device search, solar calculations, check-ins and alarms remain available. Links you open in a browser and Android’s own location services are separate.
 
-If the user explicitly searches for a city or region, that search phrase is sent to Open-Meteo’s geocoding service. It is not combined with optional personal signals or a device identifier. Open-Meteo’s own privacy and retention terms apply to requests received by that provider.
+Switching sources removes the previous readings from the app. It does not erase the old provider cache. Cached responses are stored locally, and startup maintenance removes forecast entries older than seven days. Delete Personal Data removes local caches immediately. It cannot remove logs held by third parties.
 
 ## Location
 
-Circadiano requests foreground approximate location only after the estimated day compass is already useful. It does not request background or precise location. The provider’s returned time zone is reconciled with repeated approximate fixes so coordinates are not permanently paired with the device zone near a boundary or while traveling. The user may instead choose a saved place.
+Circadiano requests foreground approximate location only after the estimated day compass is already useful. It does not request background or precise location. Open-Meteo can update the time zone for an approximate fix. With MET Norway or Offline, approximate fixes rely on the device zone unless a previous correction is retained. Select a saved city for its local time zone. The user may instead choose a saved place.
 
 ## Notifications and alarms
 
@@ -40,6 +42,6 @@ Notification, exact-alarm, and full-screen capabilities are checked contextually
 
 Circadiano does not diagnose, treat, or infer disease. UVA, UVB, and Vitamin-D-effective UV times are modeled geometric availability windows, not spectral measurements or proof of an individual response. Approximate sleep-planning increments are planning aids, not claims of physiologically exact cycles. Protocol content is optional and never silently enabled.
 
-## Publication status
+## Publisher and contact
 
-This statement documents current personal-use behavior. Before any optional public publication, the owner must add publisher/contact/jurisdiction details, host the final policy, re-evaluate provider terms and applicable store declarations, and resolve the application licence and asset provenance. No publication was performed in this pass.
+Circadiano is maintained by Marius Schober. For public software issues use the [project repository](https://github.com/mariusschober/Circadiano). Do not post personal information in public reports. The publisher must confirm the appropriate private contact and applicable jurisdiction before publishing this policy.

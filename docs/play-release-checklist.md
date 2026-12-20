@@ -1,10 +1,10 @@
 # Optional future publication checklist
 
-Circadiano is currently hardened for the owner’s personal daily use. This is not a Google Play, F-Droid, Zapstore, or commercial-launch workstream, and none of the items below block private source-built use.
+For the current Android release see [Zapstore readiness](zapstore-readiness.md).
 
 ## Owner and distribution decisions
 
-- [ ] Choose the application’s own licence. This repository deliberately does not choose one.
+- [x] Record the owner-selected MIT code licence in LICENSE.
 - [ ] Confirm authorship/reuse rights for the Canary sunrise image and owner-supplied protocol wording/references.
 - [ ] Decide whether the protocol pack should be distributed publicly; keep it opt-in and subject to its approval fields.
 - [ ] Establish and protect an owner-controlled production signing/upload identity. Do not replace the identity of an installed app.

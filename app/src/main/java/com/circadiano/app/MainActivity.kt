@@ -68,6 +68,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.onVisibilityChanged(true)
+    }
+
+    override fun onStop() {
+        viewModel.onVisibilityChanged(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.reconcileAlarms()

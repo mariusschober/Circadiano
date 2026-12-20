@@ -7,6 +7,7 @@ import com.circadiano.app.BuildConfig
 import com.circadiano.app.CircadianoApplication
 import com.circadiano.app.data.AppPreferences
 import com.circadiano.app.data.BackgroundWidgetWork
+import com.circadiano.app.data.ForecastProvider
 import com.circadiano.app.data.ThemePreference
 import com.circadiano.app.data.PlaceResult
 import com.circadiano.app.data.protocolIsAvailable
@@ -166,6 +167,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             allowUnreviewed = BuildConfig.ALLOW_UNREVIEWED_PROTOCOL,
         )
     }
+    private var foreground = false
     private var forecastJob: Job? = null
     private var marineJob: Job? = null
     private var widgetRefreshPending = false
@@ -204,6 +206,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 prefs to recent
             }.collectLatest { (prefs, recent) ->
                 if (purgeInProgress) return@collectLatest
+                if (prefs.forecastProvider != preferences.forecastProvider) {
+                    forecastJob?.cancel()
+                    marineJob?.cancel()
+                    placeSearchJob?.cancel()
+                    weather = null
+                    marine = null
+                    lastForecastLocation = null
+                    _state.update {
+                        it.copy(weather = null, marine = null, refreshing = false, weatherError = null,
+                            weatherLoading = prefs.forecastProvider != ForecastProvider.OFFLINE,
+                            marineLoading = prefs.forecastProvider.allowsMarine,
+                            placeResults = emptyList(), placeSearchLoading = false, placeSearchError = null)
+                    }
+                    BackgroundWidgetWork.reconcile(getApplication())
+                }
                 preferences = prefs
                 signals = recent
                 withContext(Dispatchers.IO) { ReminderRescheduler.rescheduleAll(getApplication()) }
@@ -218,6 +235,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (purgeInProgress || !_state.value.preferencesLoaded) continue
                 val current = _state.value
                 val now = ZonedDateTime.now(current.now.zone)
+                if (foreground && now.hour != current.now.hour) refreshForecast(force = false)
                 if (now.toLocalDate() != current.now.toLocalDate() || current.nextTransitionAt?.let { !now.isBefore(it) } == true) {
                     recompute()
                 } else {
@@ -227,14 +245,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onVisibilityChanged(visible: Boolean) {
+        foreground = visible
+        if (!visible && preferences.forecastProvider == ForecastProvider.MET_NORWAY) {
+            forecastJob?.cancel()
+            _state.update { it.copy(refreshing = false, weatherLoading = false) }
+        } else if (visible && _state.value.preferencesLoaded) {
+            refreshForecast(force = false)
+        }
+    }
+
+    fun setProvider(provider: ForecastProvider) = viewModelScope.launch {
+        app.container.preferences.setProvider(provider)
+    }
+
     fun refreshForecast(force: Boolean = true) {
+        val provider = preferences.forecastProvider
+        if (!foreground || provider == ForecastProvider.OFFLINE || (force && !_state.value.preferencesLoaded)) return
         val location = _state.value.location
         val requestedLocation = location.identityKey()
         if (purgeInProgress || forecastJob?.isActive == true) return
         forecastJob = viewModelScope.launch {
             _state.value = _state.value.copy(refreshing = true, weatherLoading = weather == null)
-            val weatherResult = withContext(Dispatchers.IO) { app.container.weather.load(location, force) }
-            if (_state.value.location.identityKey() != requestedLocation) return@launch
+            val weatherResult = withContext(Dispatchers.IO) { app.container.weather.load(location, force, provider) }
+            if (_state.value.location.identityKey() != requestedLocation || provider != preferences.forecastProvider) return@launch
             weatherResult.onSuccess { snapshot ->
                 weather = snapshot
                 val providerZone = snapshot.providerTimeZoneId
@@ -244,7 +278,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     app.container.preferences.setLocation(location.copy(timeZoneId = providerZone))
                 }
             }
-            val forecastFailed = weatherResult.isFailure && weather == null
+            if (weatherResult.isFailure) weather = null
+            val forecastFailed = weatherResult.isFailure
             _state.value = _state.value.copy(
                 refreshing = false,
                 weatherLoading = false,
@@ -258,12 +293,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshMarine(force: Boolean = false) {
         val location = _state.value.location
         val requestedLocation = location.identityKey()
-        if (purgeInProgress || marineJob?.isActive == true) return
+        if (!preferences.forecastProvider.allowsMarine || purgeInProgress || marineJob?.isActive == true) return
         marineJob = viewModelScope.launch {
             _state.value = _state.value.copy(marineLoading = marine == null)
             val result = withContext(Dispatchers.IO) { app.container.marine.load(location, force) }
             if (_state.value.location.identityKey() != requestedLocation) return@launch
-            result.onSuccess { marine = it }
+            marine = result.getOrNull()
             _state.value = _state.value.copy(marineLoading = false)
             recompute()
             requestWidgetRefresh()
@@ -356,17 +391,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ReminderRescheduler.rescheduleAll(getApplication())
     }
 
-    fun searchPlaces(query: String) {
+    fun searchPlaces(query: String, online: Boolean) {
+        if (online && preferences.forecastProvider != ForecastProvider.OPEN_METEO) return
         if (query.trim().length < 2 || purgeInProgress) return
         placeSearchJob?.cancel()
         placeSearchJob = viewModelScope.launch {
             _state.value = _state.value.copy(placeResults = emptyList(), placeSearchLoading = true, placeSearchError = null)
-            val result = withContext(Dispatchers.IO) { app.container.places.search(query) }
+            val result = withContext(Dispatchers.IO) {
+                if (online) app.container.places.search(query)
+                else com.circadiano.app.data.forecastResult { app.container.cities.search(query) }
+            }
             currentCoroutineContext().ensureActive()
             _state.value = _state.value.copy(
                 placeSearchLoading = false,
                 placeResults = result.getOrDefault(emptyList()),
                 placeSearchError = when {
+                    result.isFailure && !online -> "Could not read the city list."
                     result.isFailure -> "Place search unavailable. Check your connection and try again."
                     result.getOrNull().isNullOrEmpty() -> "No places found. Try a nearby city."
                     else -> null
@@ -468,7 +508,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         placeResults = emptyList(), placeSearchLoading = false, placeSearchError = null,
                         refreshing = false, weatherLoading = false, marineLoading = false, weatherError = null,
-                        deletionMessage = "Personal data deleted. Your theme was kept.",
+                        deletionMessage = "Personal data deleted. Theme and forecast source kept.",
                     )
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -526,9 +566,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 reminderOccurrences = reminderOccurrences,
             )
             val locationKey = _state.value.location.identityKey()
-            if (!purgeInProgress && lastForecastLocation != locationKey) {
+            if (foreground && !purgeInProgress && lastForecastLocation != locationKey) {
                 lastForecastLocation = locationKey
-                refreshForecast(force = false)
+                if (preferenceSnapshot.forecastProvider == ForecastProvider.OFFLINE) {
+                    _state.update { it.copy(weatherLoading = false, refreshing = false) }
+                } else refreshForecast(force = false)
             }
     }
 

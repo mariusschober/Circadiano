@@ -66,7 +66,7 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
 
     companion object {
         const val TAG = "PrimaryDayWidget"
-        private const val STALE_MINUTES = 30L
+        private const val STALE_MINUTES = 180L
         private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
         suspend fun renderAll(context: Context) {
@@ -109,7 +109,10 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
             views.setTextViewText(R.id.fallback_label, snapshot.nextTitle.ifBlank { context.getString(R.string.widget_tap_to_open) })
             views.setTextViewText(R.id.window_label, snapshot.nextWindowLine)
             val aqi = snapshot.airQuality.takeIf { it.isNotBlank() }?.let { "AQI $it" }
-            val conditions = listOfNotNull(snapshot.temperature, "UV ${snapshot.uvCurrent}", aqi)
+            val openMeteo = snapshot.provider == "Open-Meteo"
+            val uvLabel = if (snapshot.provider == "MET Norway") "Clear-sky UV" else "UV"
+            val conditions = if (snapshot.provider == "Offline") listOf(snapshot.phaseLine)
+                else listOfNotNull(snapshot.temperature, "$uvLabel ${snapshot.uvCurrent}", aqi)
             views.setTextViewText(R.id.conditions, conditions.joinToString(" · "))
             val zone = runCatching { ZoneId.of(snapshot.timeZoneId ?: ZoneId.systemDefault().id) }
                 .getOrElse { ZoneId.systemDefault() }
@@ -124,9 +127,22 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
                 val at = Instant.ofEpochMilli(raw).atZone(zone)
                 "${context.getString(R.string.widget_rendered)} ${at.format(timeFormat)}"
             }
-            views.setTextViewText(R.id.updated_label, listOfNotNull(dataLabel, renderLabel).joinToString(" · "))
+            views.setTextViewText(R.id.updated_label, listOfNotNull(snapshot.provider.takeIf { it.isNotBlank() }, dataLabel, renderLabel).joinToString(" · "))
             views.setOnClickPendingIntent(R.id.day_root, openApp(context, widgetId))
-            views.setOnClickPendingIntent(R.id.refresh_button, refreshPending(context, widgetId))
+            views.setOnClickPendingIntent(R.id.refresh_button,
+                if (openMeteo) refreshPending(context, widgetId) else openApp(context, widgetId))
+            views.setContentDescription(R.id.refresh_button, context.getString(
+                if (openMeteo) R.string.widget_refresh else R.string.widget_open_app))
+            views.setViewVisibility(R.id.refresh_button, if (openMeteo) android.view.View.VISIBLE else android.view.View.GONE)
+            views.setViewVisibility(R.id.conditions,
+                if (snapshot.provider == "Offline") android.view.View.GONE else android.view.View.VISIBLE)
+            views.setOnClickPendingIntent(R.id.updated_label, openApp(context, widgetId))
+            if (snapshot.provider == "Open-Meteo" || snapshot.provider == "MET Norway") {
+                val url = if (openMeteo) "https://open-meteo.com/" else "https://www.met.no/en"
+                val source = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                views.setOnClickPendingIntent(R.id.updated_label, PendingIntent.getActivity(
+                    context, 9000 + widgetId, source, PendingIntent.FLAG_IMMUTABLE))
+            }
             return views
         }
 

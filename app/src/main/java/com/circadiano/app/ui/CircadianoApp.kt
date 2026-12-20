@@ -60,10 +60,13 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
         if (route == Routes.Coast && state.preferencesLoaded) viewModel.refreshMarine()
     }
 
-    LaunchedEffect(state.openRouteRequest) {
+    LaunchedEffect(state.openRouteRequest, state.preferencesLoaded) {
         val requested = state.openRouteRequest ?: return@LaunchedEffect
         when (requested) {
-            "coast" -> navigate(Routes.Coast)
+            "coast" -> {
+                if (!state.preferencesLoaded) return@LaunchedEffect
+                navigate(if (state.preferences.forecastProvider.allowsMarine) Routes.Coast else Routes.Settings)
+            }
             "day" -> navigate(Routes.Day)
             "fasting" -> navigate(Routes.Fasting)
             else -> route = Routes.Today
@@ -114,6 +117,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 canShowInternalProtocol = com.circadiano.app.BuildConfig.ALLOW_UNREVIEWED_PROTOCOL,
                 onBack = ::goBack,
                 onTheme = viewModel::setTheme,
+                onProvider = viewModel::setProvider,
                 onLocation = { navigate(Routes.Location) },
                 onFasting = { navigate(Routes.Fasting) },
                 onReminders = { navigate(Routes.Reminders) },

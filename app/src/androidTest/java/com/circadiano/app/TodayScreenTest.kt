@@ -43,6 +43,9 @@ class TodayScreenTest {
 
     @Test
     fun coastOpensBeforeAnyMarineResponse() {
+        openTodayItem("Settings")
+        compose.onNodeWithText("Open-Meteo").performScrollTo().performClick()
+        androidx.test.espresso.Espresso.pressBack()
         openTodayItem("Check nearby sea conditions")
         compose.onNodeWithText("Coast").assertIsDisplayed()
     }

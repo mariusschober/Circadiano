@@ -1,11 +1,14 @@
 repository: https://github.com/mariusschober/Circadiano
 release_source: ./app/build/outputs/apk/public/release/Circadiano.apk
 name: Circadiano
+license: MIT
 summary: Plan your day around local daylight, meals, focus and sleep.
 description: |
   See sunrise, twilight and your next planned window at a glance. Choose a city
-  or use approximate location. Solar times work offline. Weather, UV, air
-  quality and optional marine forecasts use Open-Meteo.
+  from the offline city list or use approximate location. Solar times work
+  offline. Choose Open-Meteo for weather, UV, air quality and coastal forecasts,
+  MET Norway for weather and clear-sky UV where available, or Offline for
+  local calculations without forecast requests.
 
   Set reminders, track a fast or add a home screen widget. Personal check-ins
   stay on your device. No account, ads or analytics.

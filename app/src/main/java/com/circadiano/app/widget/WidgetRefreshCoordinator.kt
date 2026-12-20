@@ -72,18 +72,20 @@ class WidgetRefreshCoordinator(
         val app = context.applicationContext as CircadianoApplication
         try {
             val preferences = app.container.preferences.preferences.first()
+            val provider = preferences.forecastProvider
+            val online = allowNetwork && provider.allowsBackgroundNetwork
             val location = preferences.savedLocation ?: TimezoneFallback.current()
             val signals = app.container.signals.recent.first()
             val results = coroutineScope {
                 val weather = if (installed.needsWeather) async {
                     withTimeoutOrNull(NETWORK_BUDGET_MILLIS) {
-                        if (allowNetwork) app.container.weather.load(location, forceNetwork).getOrNull()
-                        else app.container.weather.loadCached(location)
+                        if (online) app.container.weather.load(location, forceNetwork, provider).getOrNull()
+                        else app.container.weather.loadCached(location, provider)
                     }
                 } else null
-                val marine = if (installed.needsMarine) async {
+                val marine = if (installed.needsMarine && provider.allowsMarine) async {
                     withTimeoutOrNull(NETWORK_BUDGET_MILLIS) {
-                        if (allowNetwork) app.container.marine.load(location, forceNetwork).getOrNull()
+                        if (online) app.container.marine.load(location, forceNetwork).getOrNull()
                         else app.container.marine.loadCached(location)
                     }
                 } else null
@@ -99,6 +101,9 @@ class WidgetRefreshCoordinator(
                     protocolRules = loadProtocolRules(app.container),
                     locationOverride = location,
                 )
+            }
+            if (app.container.preferences.preferences.first().forecastProvider != provider) {
+                return@run WidgetRefreshResult.NO_WIDGETS
             }
             CircadianoWidgetUpdater.updateInstalled(context, state, installed, forcePng = forceNetwork)
             WidgetRefreshResult.UPDATED

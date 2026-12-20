@@ -32,8 +32,10 @@ class PurgeCoordinatorTest {
     @Test
     fun purge_meets_every_inspectable_postcondition_and_preserves_theme() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        org.junit.Assume.assumeTrue("Only run purge in isolated QA", context.packageName == "com.circadiano.app.public.qa")
         val app = context.applicationContext as CircadianoApplication
         PurgeCoordinator(context).purge()
+        app.container.preferences.setProvider(ForecastProvider.OFFLINE)
         app.container.preferences.setTheme(ThemePreference.DARK)
         app.container.preferences.setProtocolOptIn(true)
         app.container.preferences.setWakeAlarm(true, "content://test/alarm")
@@ -64,6 +66,7 @@ class PurgeCoordinatorTest {
         val result = PurgeCoordinator(context).purge()
 
         assertTrue(result.satisfied)
+        assertEquals(ForecastProvider.OFFLINE, app.container.preferences.preferences.first().forecastProvider)
         assertEquals(ThemePreference.DARK, app.container.preferences.preferences.first().theme)
         assertEquals("Open Circadiano", WidgetStateStore.read(context).nextTitle)
         assertFalse(widgetDir.exists() && !widgetDir.listFiles().isNullOrEmpty())

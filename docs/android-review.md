@@ -46,7 +46,9 @@ The script verifies the APK is signed and labeled with package `com.circadiano.a
 
 See [Zapstore readiness](zapstore-readiness.md) for signing and publication gates.
 
-## Verification record
+## Verification record for 0.2.1
+
+See the [0.2.2 release notes](release-0.2.2.md) for updated results.
 
 JDK 17, Android SDK 36, Gradle 9.3.1. The public release and isolated debug build were verified from the application sources in a94e5c1. The subsequent change updates the instrumentation suite and this report.
 

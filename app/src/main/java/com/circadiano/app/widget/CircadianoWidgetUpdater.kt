@@ -105,6 +105,7 @@ object CircadianoWidgetUpdater {
             WidgetSnapshot(
                 nextTitle = next,
                 uvCurrent = uvCurrent,
+                provider = state.preferences.forecastProvider.label,
                 airQuality = state.weather?.airQualityIndex?.toString().orEmpty(),
                 uvPeak = uvPeak,
                 phaseLine = state.phaseName,

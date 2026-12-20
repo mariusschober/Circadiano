@@ -24,7 +24,7 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Test, lint, assemble, and inventory
-        run: ./gradlew --no-daemon :core:test :app:testPublicDebugUnitTest :app:lintPublicRelease :app:assemblePublicRelease :app:generateDependencyInventory
+        run: ./gradlew --no-daemon -PisolatedQa=true :app:assemblePublicDebugAndroidTest :core:test :app:testPublicDebugUnitTest :app:lintPublicRelease :app:assemblePublicRelease :app:generateDependencyInventory
       - name: Record artifact metadata
         if: always()
         run: |
