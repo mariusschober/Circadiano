@@ -45,3 +45,13 @@ The script verifies the APK is signed and labeled with package `com.circadiano.a
 4. Run instrumentation only against the isolated ID. The purge test intentionally clears its target data. Verify that cached files, notifications, scheduled work and ringing stay cleared. Repeat on API 26, 31, 33, 34 and 36 where possible.
 
 See [Zapstore readiness](zapstore-readiness.md) for signing and publication gates.
+
+## Verification record
+
+JDK 17, Android SDK 36, Gradle 9.3.1. The public release and isolated debug build were verified from the application sources in a94e5c1. The subsequent change updates the instrumentation suite and this report.
+
+* 44 core and 59 Android JVM tests passed with no skips. The isolated instrumentation APK compiled again after adding lazy scrolling, correcting obsolete labels and covering Coast entry. No instrumentation ran. The remote workspace had no USB bus, no adb target and no KVM.
+* Public release lint completed with 0 errors and 58 warnings. These comprise 15 KTX suggestions, 14 unused attributes, 15 dependency or plugin version suggestions, 3 synchronous preference writes, 3 unused resources, 2 potential widget background overdraws, 2 monochrome icon suggestions and one each for resource access, orientation, plurals and an obsolete SDK conditional. Review overdraw on the launcher and preference durability before making mechanical changes.
+* The unsigned public release is 2,726,309 bytes, code 21, ARM64 included. Build Tools 36.0.0 confirmed 16 KB ZIP alignment. SHA-256 before signing is `d23e75bd69ed54dab69cd9085f05630e77219b21ba537b65b60b2094b2b0987f`. Signing changes this digest. Preflight rejected the historical debug APK, isolated package and unsigned release. The positive production path needs the owner’s signed APK.
+* The isolated QA APK is 22,445,027 bytes. Its verified debug signature is for testing only. File SHA-256 is `3bc6b576019d6ec59765ae69b2081e85ea2bbde8ee5f8feed7d7dbb4a34a3341`.
+* No device performance multiplier, alarm reliability, launcher rendering, end-to-end deletion, production signer or catalog acceptance has been established.
