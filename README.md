@@ -20,6 +20,14 @@
   <a href="docs/release-0.2.2.md">Release notes</a>
 </p>
 
+<p align="center">
+  <a href="docs/screenshots/today.png"><img width="31%" alt="Today in Lisbon with sunrise, forecast and rhythm chart" src="docs/screenshots/today.png"></a>
+  <a href="docs/screenshots/settings.png"><img width="31%" alt="Choosing Offline in dark mode" src="docs/screenshots/settings.png"></a>
+  <a href="docs/screenshots/coast.png"><img width="31%" alt="Coast with wave height, sea temperature and today's tides" src="docs/screenshots/coast.png"></a>
+</p>
+
+<p align="center"><small>Captured on a TCL T807D running Android 16 · <a href="docs/screenshots/day.png">Day details in dark mode</a></small></p>
+
 ## A day with Circadiano
 
 Sunrise shifts through the year. Circadiano calculates solar times on your phone so you can see how much daylight is left and plan meals, exercise, focus and sleep around it.
@@ -32,9 +40,20 @@ Sunrise shifts through the year. Circadiano calculates solar times on your phone
 
 Light windows are estimates based on solar geometry. They do not measure exposure or establish safe time in the sun. Circadiano is a general wellness tool.
 
+## Home screen widgets
+
+Long-press the home screen and choose **Widgets → Circadiano**. Resize a widget to see more detail. A small **UV** widget shows the current index. The wider version adds the forecast peak and time. **Day** puts sunrise and sunset on a 24-hour scale. Tap **Next** for the day plan, **Rhythm** for your schedule, **Coast** for marine conditions or **Add signal** to log a check-in.
+
+<p align="center">
+  <a href="docs/screenshots/widgets.png"><img width="40%" alt="All six Circadiano widgets at their compact sizes on Android" src="docs/screenshots/widgets.png"></a>
+  <a href="docs/screenshots/widgets-wide.png"><img width="36%" alt="Wide Next, UV, Rhythm, Coast and Add signal widgets" src="docs/screenshots/widgets-wide.png"></a>
+</p>
+
+These are real Android widgets in a temporary test host on the TCL. Your launcher's grid and margins may differ. All six compact widgets displayed content. The optimized QA build opened in a median of 249 ms over five cold starts on this phone. See [measurements and limitations](docs/android-review.md#android-16-on-the-tcl-t807d).
+
 ## Try it on Android
 
-**0.2.2 is in device testing.** The first signed Zapstore release is pending. You can build a separate **Circadiano QA** installation today with JDK 17, Android SDK 36, Build Tools 36.0.0 and an authorized USB device.
+**0.2.2 is a signed release candidate.** Public distribution is pending. The new production package `com.circadiano.app` installs alongside the historical debug package `com.circadiano.app.public`. Keep the old installation to preserve its local data. You can build a separate **Circadiano QA** installation today with JDK 17, Android SDK 36, Build Tools 36.0.0 and an authorized USB device.
 
 ```sh
 git clone https://github.com/mariusschober/Circadiano.git
@@ -59,7 +78,7 @@ Astronomy, schedules, city search and personal check-ins work offline. You can c
 | **MET Norway** | Weather and clear-sky UV where available | Fetches while the app is open. Widgets reuse the saved forecast. |
 | **Offline** | Local solar times, routines, timers and alarms | Disables forecasts and online city searches. |
 
-Online forecasts send your IP address and coordinates rounded to 0.02° directly to the selected provider. Personal check-ins stay on the device. Read the [privacy draft](docs/privacy-policy.md) and [data credits](THIRD_PARTY_NOTICES.md).
+Online forecasts send your IP address and coordinates rounded to 0.02° directly to the selected provider. Personal check-ins stay on the device. Read the [privacy statement](docs/privacy-policy.md) and [data credits](THIRD_PARTY_NOTICES.md).
 
 ## Build and contribute
 
@@ -70,7 +89,7 @@ Circadiano uses Kotlin and Jetpack Compose. The [core module](core) contains the
 ./gradlew :app:assemblePublicRelease :app:generateDependencyInventory
 ```
 
-The release APK is unsigned. See the [Zapstore checklist](docs/zapstore-readiness.md) for signing and publication.
+Gradle produces an unsigned release APK. The production key stays outside the repository. See the [Zapstore checklist](docs/zapstore-readiness.md) for signing and publication.
 
 Found a bug? [Open an issue](https://github.com/mariusschober/Circadiano/issues/new) with your Android version, device model, steps and expected behavior. For widget issues include the launcher and widget size. Remove personal data and precise locations from screenshots and logs.
 

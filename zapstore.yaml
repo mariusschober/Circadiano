@@ -1,5 +1,12 @@
 repository: https://github.com/mariusschober/Circadiano
 release_source: ./app/build/outputs/apk/public/release/Circadiano.apk
+metadata_sources: []
+images:
+  - ./docs/screenshots/today.png
+  - ./docs/screenshots/settings.png
+  - ./docs/screenshots/coast.png
+  - ./docs/screenshots/day.png
+  - ./docs/screenshots/widgets-wide.png
 name: Circadiano
 license: MIT
 summary: Plan your day around local daylight, meals, focus and sleep.

@@ -1,6 +1,6 @@
 # Circadiano privacy and local-data statement
 
-Android 0.2.2 · Draft for publisher review
+Android 0.2.2 · 20 December 2026
 
 Circadiano is a personal general-wellness timing app. It requires no account and contains no advertising, behavioral analytics, crash-reporting SDK, cloud synchronization, or social feature.
 
@@ -16,9 +16,9 @@ Health-adjacent app data, widget images, and export staging paths are excluded f
 
 ## Delete Personal Data
 
-Settings > Delete Personal Data invokes one awaited purge. It stops alarm ringing; cancels persisted parent, wake, snooze, and test-alarm PendingIntents; removes the occurrence ledger; cancels Circadiano notifications and WorkManager jobs; deletes personal signals, reminders, fasting state, wake/sleep settings, saved location, protocol opt-in, forecast/marine caches, widget DataStore/shared-preference snapshots, rendered widget images, cache files, and private export staging; then repaints installed widgets into an empty state.
+Settings > Delete Personal Data invokes one awaited purge. It stops ringing, cancels alarms, snoozes, reminders, notifications and scheduled work, and removes the occurrence ledger. It deletes personal signals, reminders, fasting state, wake/sleep settings, saved location, protocol opt-in, forecast/marine caches, widget DataStore/shared-preference snapshots, rendered widget images, cache files, and private export staging. It then repaints installed widgets into an empty state.
 
-The theme and forecast source are retained so deleting data cannot silently re-enable network access. The purge checks an explicit inspectable postcondition. Instrumentation source covers this transaction, but device execution still requires an Android emulator or test device.
+The theme and forecast source are retained so deleting data cannot silently re-enable network access. The purge checks an explicit inspectable postcondition. The Android 16 device test used a separate QA installation with synthetic data and six attached widgets.
 
 ## Forecast and place requests
 
@@ -44,4 +44,4 @@ Circadiano does not diagnose, treat, or infer disease. UVA, UVB, and Vitamin-D-e
 
 ## Publisher and contact
 
-Circadiano is maintained by Marius Schober. For public software issues use the [project repository](https://github.com/mariusschober/Circadiano). Do not post personal information in public reports. The publisher must confirm the appropriate private contact and applicable jurisdiction before publishing this policy.
+Circadiano is maintained by Marius Schober. For public software issues use the [project repository](https://github.com/mariusschober/Circadiano). Do not post personal information in public reports. The app provides no account or server-side copy of your check-ins. To remove them from this device, use Settings → Delete Personal Data.

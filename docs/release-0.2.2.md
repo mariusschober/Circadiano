@@ -2,6 +2,12 @@
 
 ## What changed
 
+**Today** opens directly on the solar day. Tap the place to change cities, the gear to open Settings or the check-in button when you want to log a signal. Returning keeps your scroll position. Forecast cards show the provider and local update time. Coast groups events by the selected city’s date.
+
+The background clock stops when the activity leaves the screen. Late location and forecast responses can no longer replace a newer selection. The [six widgets](../README.md#home-screen-widgets) adapt to their size. Compact controls show the essential value, wide cards add context and the Day and Rhythm timelines share a 24-hour scale. Taps lead to the relevant screen. Reminders retain their enabled state when edited. The ringing alarm now posts its controls separately from the startup notification. The full-screen view respects system colors and provides larger buttons. See [alarm recovery](alarm-reliability.md) for restart and snooze behavior.
+
+Kruse timing remains optional and off by default. The public pack omits the cold immersion prompt. The solar day works with the pack disabled.
+
 Choose **Settings → Forecast source**.
 
 | Source | Available data | When it connects |
@@ -25,10 +31,15 @@ The build named Circadiano QA installs separately as `com.circadiano.app.public.
 
 For signing, provider obligations, rights and outstanding release checks see [Zapstore readiness](zapstore-readiness.md).
 
-## Verification for this build
+## Verified candidate
 
-* 44 core and 65 Android JVM tests passed with no skips. Regression tests cover offline access, provider cache separation, conditional requests and expiry, rate-limit delays, hourly data at midnight, cache budgets and city name matching.
-* Public release, isolated QA and instrumentation builds succeeded. Lint reported 0 errors and 60 warnings, mostly Kotlin helpers, resource attributes and version recommendations. Build Tools verified ZIP alignment with 16 KB page support. The unsigned release includes arm64-v8a.
-* A temporary, disposable certificate was used to verify signing and package checks. The checker rejected an incorrect pinned certificate and a repeated version code. The key and test-signed release were discarded. No production key was generated.
-* zsp 2.2.0 read the listing and the temporary signed version 22 APK. Its read-only check reported no listing, published code 0 and no proof for that test certificate. The historical debug APK also returned no listing. A check with the owner's actual production certificate and an ownership claim are still required.
-* No USB target or accelerated emulator was available in the cloud workspace. Hardware performance, widget layouts, notification delivery, alarm reliability and the instrumentation tests remain unverified. No GitHub workflow was triggered.
+The release package is `com.circadiano.app`, code 22, version `0.2.2-public`. It installs beside the historical debug package `com.circadiano.app.public`. No settings or check-ins transfer automatically. Keep the old app if you need its data. Check for duplicate alarms if you use both.
+
+* Source [546de14](https://github.com/mariusschober/Circadiano/commit/546de1412ab6e69facd910ef6e0599800dc4a94a) is embedded in the signed APK.
+* APK SHA-256 `18d72aef468a0645da29068b5768949ff3bef0bae131b7c8866ef4844b3e0f33`
+* Signing certificate SHA-256 `00884ce804d496de5c2edf9b0aa24c3a81240fdb53c5ba109ee55386f17237dc`
+* 44 core and 75 Android JVM tests passed with no skips. All 12 instrumentation tests passed on the TCL, including Room migrations, widget layouts and deletion of synthetic data. Release lint reported 0 errors and 55 warnings. Regenerating the inventory and 101-component SBOM produced no changes.
+* The single non-debuggable APK passed Android v2 and v3 signature verification, ARM64 and 16 KB ZIP alignment checks. Preflight rejected both a wrong pin and a repeated version code.
+* The TCL accepted an in-place replacement signed by the same certificate. The installed APK matched the signed file byte for byte. The original 0.2.0 package, install and update times and APK were unchanged.
+
+See the [device measurements](android-review.md) and [publication status](zapstore-readiness.md).

@@ -8,6 +8,10 @@ Every scheduled delivery is persisted before it is armed. Its identity contains 
 
 A parent ID is derived from definition + trigger instant + schedule zone. A snooze is one stable one-shot child of its original parent. Repeated Snooze replaces that child instead of producing nested IDs. A normal reminder cannot become a wake alarm through a string prefix.
 
+## Reconciliation
+
+When Android restarts the process or access changes, pending test alarms and snoozes are armed again under their original identities. For a due parent, reconciliation respects the existing 20-minute receipt grace period so it cannot silently roll the alarm forward while a broadcast is in flight. Changing the payload for an unchanged time replaces the pending delivery. Editing a disabled reminder preserves its disabled state.
+
 ## Receive invariant
 
 `AlarmReceiver` serializes occurrence operations through a process-global lock and calls `AlarmCoordinator.receive`:
@@ -54,4 +58,12 @@ The manifest keeps user-granted `SCHEDULE_EXACT_ALARM`; it does not add `USE_EXA
 
 Host unit tests protect adjacent-plan date resolution, the 45-second rule, multiple zones and DST/boundaries, immediate parent recurrence, notification recurrence, duplicate delivery, structured snooze, saved-zone identity, persisted request codes, capability states, exact-access revocation, boot-style re-arm, FGS fallback, deterministic overlaps, presentation recovery, fail-safe deadline, audio fallback order, and delete-while-snoozed behavior.
 
-Android instrumentation sources protect Room migrations and the purge postcondition. Dedicated emulator/device execution is still required for lock screen, screen state, Doze/battery saver, real AlarmManager timing, audio/DND behavior, process kill/reboot, notification actions, full-screen denial, and service timeout. Do not rely on Circadiano as the sole wake mechanism until those owner-device checks are complete.
+On a TCL T807D with Android 16, the isolated QA build showed approximate and exact scheduling for a saved city. The system delivered a 15-second test alarm 24 ms after the stored trigger and a one-minute snooze 20 ms after its trigger. The foreground service and Android MediaPlayer were observed for both. Dismissal left no ringing service or scheduled test alarm. This observation covers one unlocked run. It does not measure sound level or guarantee delivery under other power and notification settings.
+
+The updated service uses separate notification IDs for startup and live controls. On the TCL a second QA run exercised the new presentation, one-minute Snooze and Dismiss. Both deliveries started a MediaPlayer. No test wakeup, ringing notification or service remained after dismissal.
+
+On a dedicated Android 16 emulator the original notification update left the screen asleep with controls in the notification shade. With the signed `546de14` build and full-screen access available, the test alarm woke the emulator into AlarmActivity. After Snooze, the process was killed and confirmed absent. The snooze woke the screen and opened the controls in a new process. Dismiss stopped the service and preserved the daily alarm.
+
+A separately armed daily occurrence kept the same trigger instant across emulator reboot, forced idle and signed replacement. This checks persistence. Delivery during deep idle and locked-screen behavior on the physical TCL remain unverified.
+
+See the [hardware record](android-review.md) for limitations. Keep an independent wake alarm during testing.

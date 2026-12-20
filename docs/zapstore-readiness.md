@@ -1,20 +1,27 @@
 # Circadiano release decision
 
-**Hold publication.** The public build targets Android 8 and newer. It uses package `com.circadiano.app.public`, code 22, version `0.2.2-public`. See the [0.2.2 verification record](release-0.2.2.md) for test results. An unsigned build is an input to signing only.
+**Signed locally. Publication pending.** [Candidate evidence](release-0.2.2.md) · [Hardware verification](android-review.md) · [Privacy statement](privacy-policy.md).
 
-## Evidence and risk
+## Identity and continuity
 
-* `aapt dump badging` and `apksigner verify --print-certs` identified the tracked MVP as debuggable, version code 20, Android Debug SHA-256 `3af50cab6e0515f478413e79786958671913b2cae67037defe537bb1e7465069`. The benchmark APK has that same signer and code 1. The aligned APK fails signature verification. Keep all three out of distribution.
-* Compare the installed package and signer with the intended production identity before migration. Android normally requires continuity of signing keys for an update. A different production key cannot silently replace a debug install. Uninstalling deletes local data. Preserve any valuable data first, or choose a separate production ID and update the listing, scripts and migration plan. See [Android app signing](https://developer.android.com/studio/publish/app-signing).
-* Confirm who controls the production keystore and recovery backup. Choose the lasting Zapstore publishing pubkey separately. A read-only check with zsp 2.2.0 against the historical debug APK reported no listing, published code 0 and no proof for that certificate. Check again with the production signature. The installed TCL certificate is unknown.
+| Item | Status |
+| --- | --- |
+| Public package | `com.circadiano.app` · Android 8+ · version `0.2.2-public` · code 22 |
+| Android certificate SHA-256 | `00884ce804d496de5c2edf9b0aa24c3a81240fdb53c5ba109ee55386f17237dc` |
+| Legacy install | Debug-signed `com.circadiano.app.public`, code 20. The verified historical certificate ends in `1e7465069`. The new package keeps it intact and starts with its own local storage. |
+| Signing recovery | Dedicated encrypted keystore outside Git. Owner confirmation of an independent offline recovery copy and separately stored password is pending. |
+| Zapstore | Intended existing publisher identified by public proof on the owner's previous app. No secret is kept in the project. First claim and signer approval outstanding. |
+| Read-only catalog check | zsp 2.2.0 reported no listing, published code 0, no ownership proof, no authorized signer. Check again immediately before publication. |
 
-## Product gates before public distribution
+## Publication checklist
 
-1. The code licence is MIT. Confirm distribution rights for the sunrise and opt-in protocol. See [asset provenance](../ASSET_PROVENANCE.md). Review protocol copy and approval records for public use. Keep the listing within general wellness.
-2. Finish the [privacy statement](privacy-policy.md) with publisher, contact and jurisdiction. Host it and provide a public link. Check that the signed build matches the statement, including place queries, rounded provider requests, retention, backup exclusions and deletion.
-3. The planned free, ad-free, non-commercial app appears eligible for free access. Confirm expected traffic against [Open-Meteo terms](https://open-meteo.com/en/terms). Free service is limited to noncommercial use and fewer than 10,000 calls/day, 5,000/hour and 600/minute. Limits can apply by IP and application. Avoid assuming a daily quota per installation. A commercial deployment needs suitable provider access. Review [MET Norway traffic requirements](https://api.met.no/doc/TermsOfService), including the aggregate 20 requests per second limit, direct IP logging, contactability and caching. Keep any paid credentials out of the APK. Review [CAMS attribution](https://open-meteo.com/en/docs/air-quality-api), marine and geocoder credits, links and CC BY 4.0 obligations on every surface including widgets.
-4. Run the [hardware checks](android-review.md) and review third-party notices, dependency inventory and SBOM at the final commit. Prepare current screenshots and release notes. The QA package uses debug signing and a separate sandbox.
-5. Confirm the public package ID, code and signer with a clean install and a same-signer upgrade on a dedicated device. Verify existing user migration independently.
+- [x] Pin the Android certificate, check the signed release, reject a false pin and a repeated version, verify the installed APK and keep the old installation intact. A same-version reinstall exercises replacement. The first release has no earlier production version to upgrade from.
+- [x] Review the dependency inventory, SBOM, [third-party notices](../THIRD_PARTY_NOTICES.md), [asset history](../ASSET_PROVENANCE.md) and [protocol decisions](../governance/claim-ledger.md). The new sunrise uses original generated artwork. Historical artwork is excluded. The code remains MIT licensed.
+- [x] Include real TCL screenshots, general-wellness copy, public project contact and provider disclosures. Keep the optional protocol off by default. Review the [privacy statement](privacy-policy.md) when providers or retention change.
+- [ ] Confirm republication rights for the five remaining owner-supplied Kruse entries and independent signing recovery with the owner. Never request the password or signer connection string in chat.
+- [ ] Review the remaining [device limits](android-review.md) and expected launch traffic. Free access is subject to [Open-Meteo terms](https://open-meteo.com/en/terms) and [MET Norway traffic requirements](https://api.met.no/doc/TermsOfService). The three-hour weather and six-hour air quality caches reduce load. Recheck aggregate usage as distribution grows. Keep service credentials out of the APK.
+- [ ] Complete the interactive ownership proof, verify the signer against the intended public key, and record proof expiry. Publish only the previously verified file on GitHub and Zapstore.
+- [ ] Retrieve each public download independently, compare the SHA-256 with the signed candidate and check the package and signer. Test installation from each download and confirm the relay listing and channel. Record the two public URLs and proof renewal date.
 
 ## Release procedure
 
@@ -29,7 +36,7 @@ zsp check --json zapstore.yaml
 
 Set LAST_CODE from the highest published code for this package, using 0 only for a verified first release. Obtain TRUSTED_CERT_SHA256 independently from the approved key. The offline check verifies the package, debug flag, version increase, ARM64 presence, signature, pinned certificate and ZIP alignment. It cannot verify the catalog or prove runtime compatibility.
 
-Follow [Zapstore publishing help](https://zapstore.dev/help/publish) with zsp 2 or newer. The draft [zapstore.yaml](../zapstore.yaml) selects the local signed file so the historical APKs cannot be auto-selected. The listing declares MIT for the code. Add verified screenshots and a public website when available.
+Follow [Zapstore publishing help](https://zapstore.dev/help/publish) with zsp 2 or newer. The [zapstore.yaml](../zapstore.yaml) selects the local signed file so the historical APKs cannot be auto-selected. The listing declares MIT for the code.
 
 * Run `zsp check` with that file present. Confirm admission, current listing, channel, claim and version. Supply one complete APK supporting arm64-v8a with an increased version code. The default channel is main.
 * When ready to publish, run the interactive `zsp` wizard to prove ownership with the APK signing key and bind the publisher pubkey. Review the generated YAML and publication choices before submitting. The wizard can publish. Keep the signing identity private.
