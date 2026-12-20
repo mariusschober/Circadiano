@@ -79,7 +79,7 @@ fun MorningCheckInSheet(
     var wakeRel by remember { mutableStateOf<String?>(null) }
     var morningLight by remember { mutableStateOf<Boolean?>(null) }
     val sunUp = state.solar.sunrise != null && !state.now.isBefore(state.solar.sunrise)
-    ModalBottomSheet(onDismissRequest = onSkip, containerColor = MaterialTheme.colorScheme.surface) {
+    ModalBottomSheet(sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = onSkip, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -88,8 +88,8 @@ fun MorningCheckInSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Good morning", style = MaterialTheme.typography.headlineMedium)
-            Text("Once a day. Shapes today's next step.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Morning check-in", style = MaterialTheme.typography.headlineMedium)
+            Text("Optional. Your answers stay on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             Text("How do you feel after waking?", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -172,18 +172,18 @@ fun SignalSheet(
     var energy by remember { mutableStateOf<Int?>(null) }
     var focus by remember { mutableStateOf<Int?>(null) }
     var sleepiness by remember { mutableStateOf<Int?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+    ModalBottomSheet(sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Add a signal", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Only what you tap is saved. Meal and exercise stay off until you choose Now or a time.",
+                "Each tap saves an entry on this device.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

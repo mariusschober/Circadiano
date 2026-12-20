@@ -319,7 +319,8 @@ class MarineRepository(
             next.value < currentLevel - 0.01 -> MarineTrend.FALLING
             else -> MarineTrend.STEADY
         }
-        val extrema = detectTideExtrema(allLevels)
+        val scheduleZone = ZoneId.of(location.timeZoneId)
+        val extrema = detectTideExtrema(allLevels).map { it.copy(at = it.at.withZoneSameInstant(scheduleZone)) }
         val futureHigh = extrema.filter { it.kind == TideKind.HIGH && it.at.toInstant().isAfter(now.minusSeconds(60)) }.minByOrNull { it.at }
         val futureLow = extrema.filter { it.kind == TideKind.LOW && it.at.toInstant().isAfter(now.minusSeconds(60)) }.minByOrNull { it.at }
         return MarineSnapshot(

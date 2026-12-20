@@ -54,6 +54,7 @@ class ReminderOccurrencePlanner(
         location: LocationSnapshot,
         afterOccurrence: Instant? = null,
         loggedFirstMeal: Instant? = null,
+        minimumFuture: Duration = Duration.ofSeconds(45),
     ): Instant? {
         if (!definition.reminder.enabled) return null
         val zone = runCatching { ZoneId.of(location.timeZoneId) }.getOrElse { ZoneId.systemDefault() }
@@ -64,13 +65,14 @@ class ReminderOccurrencePlanner(
         val result = if (definition.isWake) {
             ReminderTimeResolver.nextWake(
                 now = now,
+                minimumFuture = minimumFuture,
                 planFor = { date -> windowsFor(date, now.toInstant(), location, preferences, protocol, null) },
                 afterOccurrence = afterOccurrence,
             )
         } else {
             ReminderTimeResolver.findNextDailyOccurrence(
                 now = now,
-                minimumFuture = Duration.ofSeconds(45),
+                minimumFuture = minimumFuture,
                 afterOccurrence = afterOccurrence,
             ) { date ->
                 val solar = calculator.calculate(date, location, now.toInstant())

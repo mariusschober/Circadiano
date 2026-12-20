@@ -75,10 +75,11 @@ fun CoastScreen(state: CircadianoUiState, onBack: () -> Unit, onRetry: () -> Uni
             Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
                     Text(stringResource(R.string.coast_tide_extrema), style = MaterialTheme.typography.titleMedium)
-                    if (marine.tideExtrema.isEmpty()) {
+                    val today = marine.tideExtrema.filter { it.at.toLocalDate() == state.now.toLocalDate() }
+                    if (today.isEmpty()) {
                         Text(stringResource(R.string.coast_no_extrema), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        marine.tideExtrema.forEach { ext ->
+                        today.forEach { ext ->
                             val label = stringResource(if (ext.kind.name == "HIGH") R.string.coast_high else R.string.coast_low)
                             DetailLine(
                                 label,

@@ -127,7 +127,9 @@ class PrimaryDayWidgetReceiver : AppWidgetProvider() {
                 val at = Instant.ofEpochMilli(raw).atZone(zone)
                 "${context.getString(R.string.widget_rendered)} ${at.format(timeFormat)}"
             }
-            views.setTextViewText(R.id.updated_label, listOfNotNull(snapshot.provider.takeIf { it.isNotBlank() }, dataLabel, renderLabel).joinToString(" · "))
+            val credit = if (openMeteo && aqi != null) "Open-Meteo · CAMS ENSEMBLE"
+                else snapshot.provider.takeIf { it.isNotBlank() }
+            views.setTextViewText(R.id.updated_label, listOfNotNull(credit, dataLabel ?: renderLabel).joinToString(" · "))
             views.setOnClickPendingIntent(R.id.day_root, openApp(context, widgetId))
             views.setOnClickPendingIntent(R.id.refresh_button,
                 if (openMeteo) refreshPending(context, widgetId) else openApp(context, widgetId))

@@ -64,7 +64,7 @@
     <string name="alarm_health_title">Alarm health · %1$s</string>
     <string name="alarm_health_calculated">Calculated: %1$s</string>
     <string name="alarm_health_armed">Armed: %1$s%2$s</string>
-    <string name="alarm_health_zone_suffix"> · %1$s</string>
+    <string name="alarm_health_zone_suffix">" · %1$s"</string>
     <string name="alarm_health_delivery">Delivery: %1$s · notifications %2$s · full screen %3$s</string>
     <string name="capability_allowed">allowed</string>
     <string name="capability_blocked">blocked</string>
@@ -99,14 +99,12 @@
     <string name="protocol_sleep_practice_title">Protocol sleep practice</string>
     <string name="protocol_apply_schedule">Apply recommended schedule</string>
     <string name="advanced_about_title">ADVANCED &amp; ABOUT</string>
-    <string name="advanced_about_summary">Provider attribution, model definitions, protocol diagnostics and technical build status.</string>
+    <string name="advanced_about_summary">Forecast sources, model definitions and app version.</string>
     <string name="advanced_show">Show technical details</string>
     <string name="advanced_hide">Hide technical details</string>
     <string name="advanced_build_status">Build %1$s · %2$s</string>
-    <string name="advanced_public_flavor">public reviewed-protocol flavor</string>
+    <string name="advanced_public_flavor">public build</string>
     <string name="advanced_internal_flavor">internal protocol-review flavor</string>
-    <string name="weather_provider_age">%1$s · forecast %2$dm old</string>
-    <string name="weather_aqi_age"> · CAMS ENSEMBLE AQI %1$dm old</string>
     <string name="now_section">NOW</string>
     <string name="today_section">TODAY</string>
     <string name="weather_loading">Loading minimal forecast…</string>
@@ -195,7 +193,7 @@
     <string name="coast_loading">Loading nearby marine model…</string>
     <string name="coast_no_data">No nearby marine data</string>
     <string name="coast_availability_explanation">Coast appears when a marine model point within 30 km returns sea temperature, waves, or tide.</string>
-    <string name="coast_tide_extrema">Tide extrema today</string>
+    <string name="coast_tide_extrema">High and low tides today</string>
     <string name="coast_no_extrema">No clear high/low in the forecast series.</string>
     <string name="coast_high">High</string>
     <string name="coast_low">Low</string>

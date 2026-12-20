@@ -140,6 +140,19 @@ class WeatherRepositoryTest {
         assertEquals("America/Sao_Paulo", cities.search("São Paulo").first().timeZoneId)
     }
 
+    @Test
+    fun `tides use the selected city day and retain the next day for upcoming events`() = runBlocking {
+        val client = ForecastHttpClient {
+            """{"latitude":1,"longitude":2,"timezone":"UTC","hourly":{
+                "time":["2026-09-03T20:00","2026-09-03T21:00","2026-09-03T22:00","2026-09-03T23:00"],
+                "sea_level_height_msl":[0,1,-1,0]}}"""
+        }
+        val coast = MarineRepository(FakeCacheDao(), client) { now }
+        val marine = coast.load(location.copy(timeZoneId = "Europe/Berlin")).getOrThrow()
+        assertEquals(listOf(3, 4), marine.tideExtrema.map { it.at.dayOfMonth })
+        assertEquals(4, marine.nextLow?.at?.dayOfMonth)
+    }
+
     private val now = Instant.parse("2026-09-03T10:00:00Z")
     private val location = LocationSnapshot(1.0, 2.0, "UTC", LocationSource.SAVED_PLACE, displayName = "Test", capturedAt = now)
 

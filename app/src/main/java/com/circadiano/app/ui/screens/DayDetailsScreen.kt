@@ -125,7 +125,7 @@ fun DayDetailsScreen(
                 }
             }
 
-            TimingPackCard(state)
+            if (state.protocolAvailable) TimingPackCard(state)
 
             DetailCard("Logged today") {
                 val today = state.signals.filter {

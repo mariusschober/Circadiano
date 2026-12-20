@@ -448,6 +448,60 @@ class AlarmCoordinatorTest {
         assertEquals(OccurrenceState.CANCELED, fixture.store.get(child.occurrenceId)?.state)
     }
 
+    @Test
+    fun `resume immediately before delivery and cold receiver startup preserve the due alarm`() = runBlocking {
+        val f = fixture(DeliveryType.ALARM)
+        f.coordinator.reconcileAll()
+        val due = f.store.armed().single()
+        for (offset in listOf(-44L, 2L)) {
+            f.clock.value = due.triggerAt.plusSeconds(offset)
+            f.coordinator.reconcileAll()
+            assertEquals(due.occurrenceId, f.store.armed().single().occurrenceId)
+        }
+        assertEquals(ReceiveResult.PRESENTED, f.coordinator.receive(due.occurrenceId))
+        assertTrue(f.store.armed().single().triggerAt > due.triggerAt)
+        assertEquals(ReceiveResult.DUPLICATE, f.coordinator.receive(due.occurrenceId))
+    }
+
+    @Test
+    fun `edits with the same trigger replace the delivery payload in place`() = runBlocking {
+        val f = fixture(DeliveryType.NOTIFICATION)
+        f.coordinator.reconcileAll()
+        val old = f.store.armed().single()
+        val updated = f.preferences.reminders.single().copy(
+            label = "Updated", deliveryType = DeliveryType.ALARM, sound = true, vibrate = false, soundUri = "content://tone",
+        )
+        coordinator(f.clock, f.store, f.gateway, f.presenter, f.preferences.copy(reminders = listOf(updated))).reconcileAll()
+        val new = f.store.armed().single()
+        assertEquals(old.requestCode, new.requestCode)
+        assertEquals(old.occurrenceId, new.occurrenceId)
+        assertEquals("Updated", new.label)
+        assertEquals(DeliveryType.ALARM, new.deliveryType)
+        assertEquals("content://tone", new.soundUri)
+        assertFalse(new.vibrate)
+    }
+
+    @Test
+    fun `recovery restores test and snooze without resurrecting dismissed or stale alarms`() = runBlocking {
+        val f = fixture(DeliveryType.ALARM)
+        val test = f.coordinator.scheduleTestAlarm("Test")
+        f.gateway.scheduled.clear()
+        f.coordinator.reconcileAll()
+        assertTrue(f.gateway.scheduled.containsKey(test.occurrenceId))
+        f.clock.value = test.triggerAt
+        assertEquals(ReceiveResult.PRESENTED, f.coordinator.receive(test.occurrenceId))
+        val snoozed = f.coordinator.snooze(test.occurrenceId, Duration.ofMinutes(5))!!
+        assertEquals(null, snoozed.receivedAt)
+        f.gateway.scheduled.clear()
+        f.coordinator.reconcileAll()
+        assertTrue(f.gateway.scheduled.containsKey(snoozed.occurrenceId))
+        assertFalse(f.gateway.scheduled.containsKey(test.occurrenceId))
+        f.clock.value = snoozed.triggerAt.plusSeconds(1800)
+        f.coordinator.reconcileAll()
+        assertEquals(OccurrenceState.TIMED_OUT, f.store.get(snoozed.occurrenceId)?.state)
+        assertFalse(f.gateway.scheduled.containsKey(snoozed.occurrenceId))
+    }
+
     private fun fixture(
         deliveryType: DeliveryType,
         capabilities: AlarmCapabilityState = AlarmCapabilityState(true, true, true),

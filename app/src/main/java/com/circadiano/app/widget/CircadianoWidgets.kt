@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -13,6 +15,8 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -39,9 +43,9 @@ import java.io.File
 private val Sand = Color(0xFFF5EEDC)
 private val Night = Color(0xFF171817)
 private val Moon = Color(0xFFF4EADB)
-private val Violet = Color(0xFF5B2A92)
-private val Moss = Color(0xFF315447)
-private val Scrim = Color(0x990A0B0B)
+private val Violet = Color(0xFFE7D5FF)
+private val Moss = Color(0xFFBFE9DA)
+private val Scrim = Color(0xB80A0B0B)
 
 object WidgetIntents {
     const val EXTRA_OPEN_SIGNAL = "open_signal_sheet"
@@ -51,7 +55,7 @@ object WidgetIntents {
         Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (openSignal) putExtra(EXTRA_OPEN_SIGNAL, true)
-            if (!route.isNullOrBlank()) putExtra(EXTRA_OPEN_ROUTE, route)
+            if (!openSignal) putExtra(EXTRA_OPEN_ROUTE, route ?: "today")
         }
 }
 
@@ -62,10 +66,13 @@ private fun themePath(dark: String?, light: String?, isDark: Boolean): String? =
     if (isDark) dark ?: light else light ?: dark
 
 class NextActionWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetStateStore.read(context)
+        val initial = WidgetStateStore.read(context)
         val label = context.getString(R.string.widget_label_next)
         provideContent {
+            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
             HeroCard(
                 context = context,
                 label = label,
@@ -78,16 +85,18 @@ class NextActionWidget : GlanceAppWidget() {
 }
 
 class UvIndexWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetStateStore.read(context)
-        val label = if (snapshot.provider == "MET Norway") "CLEAR-SKY UV" else context.getString(R.string.widget_label_uv_index)
+        val initial = WidgetStateStore.read(context)
         val fallback = context.getString(R.string.widget_forecast)
         provideContent {
+            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
             HeroCard(
                 context = context,
-                label = label,
-                title = snapshot.uvCurrent,
-                subtitle = if (snapshot.provider == "Offline") "Offline" else snapshot.uvPeak.ifBlank { fallback },
+                label = if (snapshot.provider == "MET Norway") "CLEAR-SKY UV" else context.getString(R.string.widget_label_uv_index),
+                title = if (snapshot.provider == "Offline") "Offline" else snapshot.uvCurrent,
+                subtitle = if (snapshot.provider == "Offline") null else snapshot.uvPeak.ifBlank { fallback },
                 source = snapshot.provider,
                 accent = Violet,
                 largeTitle = true,
@@ -98,11 +107,12 @@ class UvIndexWidget : GlanceAppWidget() {
 
 class RhythmWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetStateStore.read(context)
+        val initial = WidgetStateStore.read(context)
         val rhythmDescription = context.getString(R.string.widget_rhythm_content_description)
         val label = context.getString(R.string.widget_label_today_rhythm)
         val openApp = context.getString(R.string.widget_open_app)
         provideContent {
+            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
             val path = snapshot.rhythmImagePath
             val isDark = isSystemDark(LocalContext.current)
             val rhythmBmp = themePath(snapshot.rhythmImageDarkPath, path, isDark)
@@ -135,13 +145,16 @@ class RhythmWidget : GlanceAppWidget() {
 }
 
 class CoastWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = WidgetStateStore.read(context)
+        val initial = WidgetStateStore.read(context)
         val coastDescription = context.getString(R.string.widget_coast_content_description)
         val label = context.getString(R.string.widget_label_coast)
         val nearSea = context.getString(R.string.widget_near_sea_only)
         val nearSeaDetail = context.getString(R.string.widget_near_sea_detail)
         provideContent {
+            val snapshot = remember(context) { WidgetStateStore.observe(context) }.collectAsState(initial).value
             val path = snapshot.coastImagePath
             val isDark = isSystemDark(LocalContext.current)
             val coastBmp = if (snapshot.coastAvailable) {
@@ -187,6 +200,8 @@ class CoastWidget : GlanceAppWidget() {
 }
 
 class SignalWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val label = context.getString(R.string.widget_label_signal)
         val title = context.getString(R.string.widget_add_signal)
@@ -216,7 +231,11 @@ private fun HeroCard(
     openSignal: Boolean = false,
     route: String? = null,
 ) {
-    val muted = ColorProvider(Color(0xFFC4CFC5), Color(0xFFC4CFC5))
+    val size = LocalSize.current
+    val scale = LocalContext.current.resources.configuration.fontScale.coerceAtLeast(1f)
+    val short = size.height.value / scale < 76
+    val narrow = size.width < 200.dp
+    val muted = ColorProvider(Color(0xFFE5E9E4), Color(0xFFE5E9E4))
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
@@ -230,9 +249,23 @@ private fun HeroCard(
         )
         Box(modifier = GlanceModifier.fillMaxSize().background(Scrim)) {}
         Column(
-            modifier = GlanceModifier.fillMaxSize().padding(14.dp),
+            modifier = GlanceModifier.fillMaxSize().padding(horizontal = if (short || narrow) 6.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (short) {
+                val summary = when {
+                    source == "Offline" -> "UV offline"
+                    source == "MET Norway" -> "Clear UV $title"
+                    largeTitle -> "UV $title"
+                    else -> title
+                }
+                Text(
+                    text = summary,
+                    style = TextStyle(color = ColorProvider(Moon, Moon), fontSize = if (narrow) 11.sp else 12.sp, fontWeight = FontWeight.Bold),
+                    maxLines = if (size.height.value / scale >= 36) 2 else 1,
+                )
+                return@Column
+            }
             Text(
                 text = label,
                 style = TextStyle(
@@ -246,22 +279,22 @@ private fun HeroCard(
                 text = title,
                 style = TextStyle(
                     color = ColorProvider(Moon, Moon),
-                    fontSize = if (largeTitle) 28.sp else 16.sp,
+                    fontSize = if (largeTitle) 22.sp else if (narrow) 14.sp else 16.sp,
                     fontWeight = FontWeight.Medium,
                 ),
-                maxLines = 3,
+                maxLines = if (narrow) 2 else 1,
             )
             if (source == "Open-Meteo" || source == "MET Norway") {
                 val url = if (source == "Open-Meteo") "https://open-meteo.com/" else "https://www.met.no/en"
                 Text(source, style = TextStyle(color = muted, fontSize = 11.sp),
                     modifier = GlanceModifier.clickable(actionStartActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))))
             }
-            if (!subtitle.isNullOrBlank()) {
+            if (!subtitle.isNullOrBlank() && size.height.value / scale >= (if (largeTitle || narrow) 110 else 90)) {
                 Spacer(GlanceModifier.height(4.dp))
                 Text(
                     text = subtitle,
                     style = TextStyle(color = muted, fontSize = 12.sp),
-                    maxLines = 2,
+                    maxLines = 1,
                 )
             }
         }

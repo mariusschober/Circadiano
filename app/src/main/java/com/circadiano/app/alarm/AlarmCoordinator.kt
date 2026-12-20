@@ -43,12 +43,24 @@ class AlarmCoordinator(
     suspend fun reconcileAll() {
         val preferences = preferences.load()
         val wanted = planner.definitions(preferences, wakeLabel).associateBy { it.reminder.id }
-        occurrences.armed()
+        val armed = occurrences.armed()
+        armed
+            .filterNot { it.definitionId == TEST_DEFINITION_ID }
             .map { it.definitionId }
             .distinct()
             .filterNot(wanted::containsKey)
             .forEach { cancelDefinition(it) }
         wanted.keys.forEach { reconcileDefinition(it) }
+        // One-shots have no daily plan to reconstruct after restart or exact-access changes.
+        for (oneShot in armed.filter { it.kind == OccurrenceKind.SNOOZE }) {
+            if (oneShot.definitionId != TEST_DEFINITION_ID && wanted[oneShot.definitionId]?.reminder?.enabled != true) continue
+            if (occurrences.get(oneShot.occurrenceId)?.state !in setOf(OccurrenceState.PENDING, OccurrenceState.ARMED)) continue
+            if (oneShot.triggerAt <= clock.now().minus(DELIVERY_GRACE)) {
+                timeout(oneShot.occurrenceId)
+            } else {
+                arm(oneShot)
+            }
+        }
     }
 
     suspend fun reconcileDefinition(definitionId: String, afterOccurrence: Instant? = null, keepOccurrenceId: String? = null): AlarmOccurrence? {
@@ -73,15 +85,25 @@ class AlarmCoordinator(
             }
             .maxOfOrNull { it.triggerAt }
         val lowerBound = listOfNotNull(afterOccurrence, lastCompleted).maxOrNull()
-        val trigger = planner.next(definition, preferences, location, lowerBound, firstMeal)
+        val active = occurrences.activeParents(definitionId)
+        // The 45-second lead time applies to new schedules. Opening the app just before
+        // delivery (or a cold start racing the receiver) must not advance an armed alarm.
+        val imminent = active.firstOrNull {
+            it.occurrenceId != keepOccurrenceId && it.scheduleZoneId == location.timeZoneId &&
+                it.triggerAt > clock.now().minus(DELIVERY_GRACE) && it.triggerAt <= clock.now().plusSeconds(45)
+        }
+        val retained = imminent?.let {
+            planner.next(definition, preferences, location, lowerBound, firstMeal, DELIVERY_GRACE.negated())
+                ?.takeIf { candidate -> candidate.toEpochMilli() == it.triggerAt.toEpochMilli() }
+        }
+        val trigger = retained ?: planner.next(definition, preferences, location, lowerBound, firstMeal)
         if (trigger == null) {
             cancelDefinition(definitionId, keepOccurrenceId)
             return null
         }
         val id = OccurrenceIdentity.parent(definitionId, trigger, location.timeZoneId)
-        val active = occurrences.activeParents(definitionId)
         val existing = occurrences.get(id)
-        val value = existing ?: AlarmOccurrence(
+        val value = AlarmOccurrence(
             occurrenceId = id,
             definitionId = definitionId,
             parentOccurrenceId = null,
@@ -90,27 +112,19 @@ class AlarmCoordinator(
             isWake = definition.isWake,
             triggerAt = trigger,
             scheduleZoneId = location.timeZoneId,
-            requestCode = occurrences.allocateRequestCode(id),
+            requestCode = existing?.requestCode ?: occurrences.allocateRequestCode(id),
             label = definition.reminder.label,
             sound = definition.reminder.sound,
             vibrate = definition.reminder.vibrate,
             soundUri = definition.reminder.soundUri,
             state = OccurrenceState.PENDING,
             scheduleMode = null,
-            createdAt = clock.now(),
+            createdAt = existing?.createdAt ?: clock.now(),
             updatedAt = clock.now(),
             lastError = null,
         )
 
-        // Android drops exact alarms when access is revoked and clears all alarms at boot. A
-        // persisted ARMED row therefore cannot prove that AlarmManager still owns the operation.
-        // Reconciliation idempotently replaces the same PendingIntent and records the real mode.
-        occurrences.put(value.copy(state = OccurrenceState.PENDING, updatedAt = clock.now(), lastError = null))
-        try {
-            occurrences.updateSchedule(id, OccurrenceState.ARMED, scheduler.arm(value), null)
-        } catch (error: Exception) {
-            occurrences.updateSchedule(id, OccurrenceState.FAILED, null, error.message ?: error.javaClass.simpleName)
-        }
+        arm(value)
         active.filterNot { it.occurrenceId == id || it.occurrenceId == keepOccurrenceId }.forEach { stale ->
             scheduler.cancel(stale)
             occurrences.updateState(stale.occurrenceId, OccurrenceState.CANCELED)
@@ -182,12 +196,7 @@ class AlarmCoordinator(
             updatedAt = now,
             lastError = null,
         )
-        occurrences.put(child)
-        try {
-            occurrences.updateSchedule(childId, OccurrenceState.ARMED, scheduler.arm(child), null)
-        } catch (error: Exception) {
-            occurrences.updateSchedule(childId, OccurrenceState.FAILED, null, error.message ?: error.javaClass.simpleName)
-        }
+        arm(child)
         return occurrences.get(childId)
     }
 
@@ -225,13 +234,25 @@ class AlarmCoordinator(
             updatedAt = now,
             lastError = null,
         )
-        occurrences.put(occurrence)
-        try {
-            occurrences.updateSchedule(id, OccurrenceState.ARMED, scheduler.arm(occurrence), null)
-        } catch (error: Exception) {
-            occurrences.updateSchedule(id, OccurrenceState.FAILED, null, error.message ?: error.javaClass.simpleName)
-        }
+        arm(occurrence)
         return occurrences.get(id) ?: occurrence
+    }
+
+    private suspend fun arm(value: AlarmOccurrence) {
+        // Replace the same PendingIntent even if the ledger says ARMED. Android may
+        // have dropped it on reboot or when exact-alarm access was revoked.
+        val pending = value.copy(
+            state = OccurrenceState.PENDING, updatedAt = clock.now(), lastError = null,
+            receivedAt = null, scheduledAt = null, scheduleMode = null,
+        )
+        occurrences.put(pending)
+        val mode = try {
+            scheduler.arm(pending)
+        } catch (error: Exception) {
+            occurrences.updateSchedule(value.occurrenceId, OccurrenceState.FAILED, null, error.message ?: error.javaClass.simpleName)
+            return
+        }
+        occurrences.updateSchedule(value.occurrenceId, OccurrenceState.ARMED, mode, null)
     }
 
     suspend fun cancelDefinition(definitionId: String, keepOccurrenceId: String? = null) {
@@ -271,6 +292,7 @@ class AlarmCoordinator(
     }
 
     companion object {
+        private val DELIVERY_GRACE = Duration.ofMinutes(20)
         const val TEST_DEFINITION_ID = "test-alarm"
         fun create(context: Context): AlarmCoordinator {
             val app = context.applicationContext as CircadianoApplication

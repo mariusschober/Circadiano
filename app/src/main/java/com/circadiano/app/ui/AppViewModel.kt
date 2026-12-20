@@ -30,26 +30,24 @@ import com.circadiano.core.model.Recommendation
 import com.circadiano.core.model.ProtocolRule
 import com.circadiano.core.model.PolarState
 import com.circadiano.core.model.RelativeReminder
+import com.circadiano.core.model.ReminderAnchor
 import com.circadiano.core.model.SignalType
 import com.circadiano.core.model.SolarSnapshot
 import com.circadiano.core.model.SpectralWindows
-import com.circadiano.core.model.TimeWindow
 import com.circadiano.core.model.UserSignal
 import com.circadiano.core.model.WeatherSnapshot
 import com.circadiano.core.recommendation.RecommendationEngine
 import com.circadiano.core.rhythm.CircadianPlanner
 import com.circadiano.core.rhythm.FastingProtocol
-import com.circadiano.core.rhythm.NextWindowFinder
 import com.circadiano.core.rhythm.SleepScheduleMode
 import com.circadiano.core.solar.SolarCalculator
-import java.time.Duration
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -58,6 +56,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -160,7 +159,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var signals: List<UserSignal> = emptyList()
     private var weather: WeatherSnapshot? = null
     private var marine: MarineSnapshot? = null
-    private var lastForecastLocation: String? = null
+    private var selectedForecast: ForecastSelection? = null
+    private var lastForecastRequest: ForecastSelection? = null
     private val protocolRules by lazy {
         recommendations.visibleRules(
             app.container.protocols.loadKruseV1(),
@@ -168,12 +168,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
     private var foreground = false
+    private var clockJob: Job? = null
     private var forecastJob: Job? = null
     private var marineJob: Job? = null
     private var widgetRefreshPending = false
     private var widgetRefreshJob: Job? = null
     private var placeSearchJob: Job? = null
     private var purgeInProgress = false
+    private val alarmUpdates = Channel<Unit>(Channel.CONFLATED)
+    private var requestedAlarmInputs: AlarmScheduleInputs? = null
     private val recomputeGate = SerializedRecompute()
     private val alarmClock = AppClock(Instant::now)
     private val alarmStatusReader = AlarmStatusReader(
@@ -183,7 +186,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         wakeLabel = application.getString(com.circadiano.app.R.string.alarm_wake_label),
     )
 
-    private val fallbackLocation = TimezoneFallback.current()
+    private var fallbackLocation = TimezoneFallback.current()
     private val initialNow = ZonedDateTime.now(ZoneId.of(fallbackLocation.timeZoneId))
     private val initialSolar = solarCalculator.calculate(initialNow.toLocalDate(), fallbackLocation, initialNow.toInstant())
     private val _state = MutableStateFlow(
@@ -200,59 +203,75 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) { BackgroundWidgetWork.reconcile(getApplication()) }
         viewModelScope.launch {
+            while (true) {
+                alarmUpdates.receive()
+                if (purgeInProgress) continue
+                // Let each mutation finish even if the preference observer receives another edit.
+                withContext(Dispatchers.IO) { ReminderRescheduler.rescheduleAll(getApplication()) }
+                if (!purgeInProgress) recompute()
+            }
+        }
+        viewModelScope.launch {
             // Wait for both sources before selecting a forecast location. A fast signal
             // query must never start a request for the temporary fallback region.
             combine(app.container.preferences.preferences, app.container.signals.recent) { prefs, recent ->
                 prefs to recent
-            }.collectLatest { (prefs, recent) ->
+            }.distinctUntilChanged().collectLatest { (prefs, recent) ->
                 if (purgeInProgress) return@collectLatest
-                if (prefs.forecastProvider != preferences.forecastProvider) {
-                    forecastJob?.cancel()
-                    marineJob?.cancel()
+                val providerChanged = prefs.forecastProvider != preferences.forecastProvider
+                preferences = prefs
+                signals = recent
+                val location = currentLocation()
+                selectForecast(location)
+                if (providerChanged) {
                     placeSearchJob?.cancel()
-                    weather = null
-                    marine = null
-                    lastForecastLocation = null
                     _state.update {
-                        it.copy(weather = null, marine = null, refreshing = false, weatherError = null,
-                            weatherLoading = prefs.forecastProvider != ForecastProvider.OFFLINE,
-                            marineLoading = prefs.forecastProvider.allowsMarine,
-                            placeResults = emptyList(), placeSearchLoading = false, placeSearchError = null)
+                        it.copy(placeResults = emptyList(), placeSearchLoading = false, placeSearchError = null)
                     }
                     BackgroundWidgetWork.reconcile(getApplication())
                 }
-                preferences = prefs
-                signals = recent
-                withContext(Dispatchers.IO) { ReminderRescheduler.rescheduleAll(getApplication()) }
-                recompute(locationOverride = prefs.savedLocation ?: fallbackLocation)
-                _state.update { it.copy(preferencesLoaded = true) }
+                requestAlarmUpdate(location)
+                recompute()
                 requestWidgetRefresh()
-            }
-        }
-        viewModelScope.launch {
-            while (true) {
-                delay(60_000L - System.currentTimeMillis() % 60_000L)
-                if (purgeInProgress || !_state.value.preferencesLoaded) continue
-                val current = _state.value
-                val now = ZonedDateTime.now(current.now.zone)
-                if (foreground && now.hour != current.now.hour) refreshForecast(force = false)
-                if (now.toLocalDate() != current.now.toLocalDate() || current.nextTransitionAt?.let { !now.isBefore(it) } == true) {
-                    recompute()
-                } else {
-                    _state.update { it.copy(now = now) }
-                }
             }
         }
     }
 
     fun onVisibilityChanged(visible: Boolean) {
+        if (foreground == visible) return
         foreground = visible
-        if (!visible && preferences.forecastProvider == ForecastProvider.MET_NORWAY) {
-            forecastJob?.cancel()
-            _state.update { it.copy(refreshing = false, weatherLoading = false) }
-        } else if (visible && _state.value.preferencesLoaded) {
-            refreshForecast(force = false)
+        if (visible) {
+            clockJob = viewModelScope.launch {
+                updateClock(enteringForeground = true)
+                while (true) {
+                    delay(60_000L - System.currentTimeMillis() % 60_000L)
+                    updateClock(enteringForeground = false)
+                }
+            }
+        } else {
+            clockJob?.cancel()
+            if (preferences.forecastProvider == ForecastProvider.MET_NORWAY) {
+                forecastJob?.cancel()
+                _state.update { it.copy(refreshing = false, weatherLoading = false) }
+            }
         }
+    }
+
+    private suspend fun updateClock(enteringForeground: Boolean) {
+        val current = _state.value
+        if (purgeInProgress || !current.preferencesLoaded) return
+        val location = currentLocation()
+        val now = ZonedDateTime.now(ZoneId.of(location.timeZoneId))
+        if (dayModelNeedsRebuild(current.now, current.nextTransitionAt, now)) {
+            if (location != current.location) {
+                selectForecast(location)
+                requestAlarmUpdate(location)
+            }
+            recompute()
+        } else {
+            _state.update { it.copy(now = now) }
+        }
+        if (enteringForeground || now.hour != current.now.hour) refreshForecast(force = false)
     }
 
     fun setProvider(provider: ForecastProvider) = viewModelScope.launch {
@@ -261,23 +280,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshForecast(force: Boolean = true) {
         val provider = preferences.forecastProvider
-        if (!foreground || provider == ForecastProvider.OFFLINE || (force && !_state.value.preferencesLoaded)) return
+        if (!foreground || provider == ForecastProvider.OFFLINE || !_state.value.preferencesLoaded) return
         val location = _state.value.location
-        val requestedLocation = location.identityKey()
-        if (purgeInProgress || forecastJob?.isActive == true) return
+        val selection = ForecastSelection(provider, location)
+        if (purgeInProgress || selection != selectedForecast || forecastJob?.isActive == true) return
+        lastForecastRequest = selection
         forecastJob = viewModelScope.launch {
             _state.value = _state.value.copy(refreshing = true, weatherLoading = weather == null)
             val weatherResult = withContext(Dispatchers.IO) { app.container.weather.load(location, force, provider) }
-            if (_state.value.location.identityKey() != requestedLocation || provider != preferences.forecastProvider) return@launch
+            currentCoroutineContext().ensureActive()
+            if (selection != selectedForecast) return@launch
             weatherResult.onSuccess { snapshot ->
                 weather = snapshot
                 val providerZone = snapshot.providerTimeZoneId
                 if (location.source == com.circadiano.core.model.LocationSource.DEVICE_APPROXIMATE &&
+                    location == preferences.savedLocation &&
                     !providerZone.isNullOrBlank() && providerZone != location.timeZoneId
                 ) {
                     app.container.preferences.setLocation(location.copy(timeZoneId = providerZone))
                 }
             }
+            if (selection != selectedForecast) return@launch
             if (weatherResult.isFailure) weather = null
             val forecastFailed = weatherResult.isFailure
             _state.value = _state.value.copy(
@@ -292,12 +315,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshMarine(force: Boolean = false) {
         val location = _state.value.location
-        val requestedLocation = location.identityKey()
-        if (!preferences.forecastProvider.allowsMarine || purgeInProgress || marineJob?.isActive == true) return
+        val provider = preferences.forecastProvider
+        val selection = ForecastSelection(provider, location)
+        if (!provider.allowsMarine || selection != selectedForecast || purgeInProgress || marineJob?.isActive == true) return
         marineJob = viewModelScope.launch {
             _state.value = _state.value.copy(marineLoading = marine == null)
             val result = withContext(Dispatchers.IO) { app.container.marine.load(location, force) }
-            if (_state.value.location.identityKey() != requestedLocation) return@launch
+            currentCoroutineContext().ensureActive()
+            if (selection != selectedForecast) return@launch
             marine = result.getOrNull()
             _state.value = _state.value.copy(marineLoading = false)
             recompute()
@@ -308,14 +333,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun updateLocation(location: LocationSnapshot) {
         val resolved = reconcileApproximateLocation(preferences.savedLocation, location)
         if (resolved == preferences.savedLocation) return
-        // A response for the previous coordinates must never be applied to the new location.
-        forecastJob?.cancel()
-        marineJob?.cancel()
-        forecastJob = null
-        marineJob = null
-        weather = null
-        marine = null
-        lastForecastLocation = null
+        // Invalidate in-flight requests before waiting for DataStore to publish the new location.
+        if (selectedForecast != ForecastSelection(preferences.forecastProvider, resolved)) {
+            selectedForecast = null
+            clearForecast(preferences.forecastProvider)
+        }
         viewModelScope.launch {
             app.container.preferences.setLocation(resolved)
         }
@@ -343,8 +365,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setWakeAlarm(enabled: Boolean, soundUri: String?) = viewModelScope.launch {
         app.container.preferences.setWakeAlarm(enabled, soundUri)
-        ReminderRescheduler.rescheduleAll(getApplication())
-        recompute()
     }
 
     fun setAlarmSnoozeMinutes(minutes: Int) = viewModelScope.launch {
@@ -377,7 +397,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         preferredSleepHours: Double,
     ) = viewModelScope.launch {
         app.container.preferences.setSleepSchedule(mode, wakeOffsetMinutes, fixedBedMinuteOfDay, preferredSleepHours)
-        ReminderRescheduler.rescheduleAll(getApplication())
     }
 
     fun applyRecommendedSleepSchedule() = viewModelScope.launch {
@@ -388,7 +407,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             preferredSleepHours = 7.5,
         )
         app.container.preferences.setFirstMealOffsetMinutesAfterSunrise(0)
-        ReminderRescheduler.rescheduleAll(getApplication())
     }
 
     fun searchPlaces(query: String, online: Boolean) {
@@ -429,14 +447,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveReminder(value: RelativeReminder) = viewModelScope.launch {
-        val updated = preferences.reminders.filterNot { it.id == value.id } + value
-        app.container.preferences.setReminders(updated)
-        ReminderRescheduler.rescheduleAll(getApplication())
+        app.container.preferences.updateReminders { current ->
+            if (current.none { it.id == value.id }) current + value
+            else current.map { if (it.id == value.id) value else it }
+        }
     }
 
     fun deleteReminder(id: String) = viewModelScope.launch {
         com.circadiano.app.alarm.ReminderScheduler(getApplication()).cancel(id)
-        app.container.preferences.setReminders(preferences.reminders.filterNot { it.id == id })
+        app.container.preferences.updateReminders { current -> current.filterNot { it.id == id } }
     }
 
     fun logSignal(type: SignalType, numeric: Double? = null, text: String? = null, at: Instant = Instant.now()) {
@@ -502,8 +521,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 signals = emptyList()
                 preferences = app.container.preferences.preferences.first()
                 // Do not immediately refill the caches or widget snapshot the owner just deleted.
-                lastForecastLocation = fallbackLocation.identityKey()
-                recompute(locationOverride = fallbackLocation)
+                val location = currentLocation()
+                selectedForecast = ForecastSelection(preferences.forecastProvider, location)
+                lastForecastRequest = selectedForecast
+                requestedAlarmInputs = alarmScheduleInputs(preferences, signals, location)
+                recompute()
                 _state.update {
                     it.copy(
                         placeResults = emptyList(), placeSearchLoading = false, placeSearchError = null,
@@ -524,12 +546,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun recompute(locationOverride: LocationSnapshot? = null) = recomputeGate.run {
+    private fun currentLocation(): LocationSnapshot {
+        preferences.savedLocation?.let { return it }
+        val deviceZone = ZoneId.systemDefault()
+        if (fallbackLocation.timeZoneId != deviceZone.id) {
+            fallbackLocation = TimezoneFallback.forZone(deviceZone)
+        }
+        return fallbackLocation
+    }
+
+    private fun requestAlarmUpdate(location: LocationSnapshot) {
+        val inputs = alarmScheduleInputs(preferences, signals, location)
+        if (inputs == requestedAlarmInputs) return
+        requestedAlarmInputs = inputs
+        alarmUpdates.trySend(Unit)
+    }
+
+    private fun selectForecast(location: LocationSnapshot) {
+        val selection = ForecastSelection(preferences.forecastProvider, location)
+        if (selectedForecast == selection) return
+        selectedForecast = selection
+        clearForecast(selection.provider)
+    }
+
+    private fun clearForecast(provider: ForecastProvider) {
+        forecastJob?.cancel()
+        marineJob?.cancel()
+        forecastJob = null
+        marineJob = null
+        weather = null
+        marine = null
+        lastForecastRequest = null
+        _state.update {
+            it.copy(weather = null, marine = null, refreshing = false, weatherError = null,
+                weatherLoading = provider != ForecastProvider.OFFLINE, marineLoading = provider.allowsMarine)
+        }
+    }
+
+    private suspend fun recompute() = recomputeGate.run {
             val preferenceSnapshot = preferences
             val signalSnapshot = signals
             val weatherSnapshot = weather
             val marineSnapshot = marine
-            val location = locationOverride ?: preferenceSnapshot.savedLocation ?: fallbackLocation
+            val location = currentLocation()
             val built = withContext(Dispatchers.Default) {
                 buildCircadianoState(
                     container = app.container,
@@ -545,6 +604,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val reminderOccurrences = app.container.occurrences.armed()
                 .filter { it.definitionId != com.circadiano.app.alarm.ReminderScheduler.WAKE_ALARM_ID }
                 .associateBy { it.definitionId }
+            if (preferenceSnapshot != preferences || signalSnapshot != signals ||
+                weatherSnapshot !== weather || marineSnapshot !== marine || location != currentLocation()
+            ) return@run
             _state.value = _state.value.copy(
                 now = built.now,
                 location = built.location,
@@ -564,14 +626,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 nextTransitionAt = built.nextTransitionAt,
                 alarmStatus = alarmStatus,
                 reminderOccurrences = reminderOccurrences,
+                preferencesLoaded = true,
             )
-            val locationKey = _state.value.location.identityKey()
-            if (foreground && !purgeInProgress && lastForecastLocation != locationKey) {
-                lastForecastLocation = locationKey
-                if (preferenceSnapshot.forecastProvider == ForecastProvider.OFFLINE) {
-                    _state.update { it.copy(weatherLoading = false, refreshing = false) }
-                } else refreshForecast(force = false)
-            }
+            if (lastForecastRequest != selectedForecast) refreshForecast(force = false)
     }
 
     private fun requestWidgetRefresh() {
@@ -607,4 +664,75 @@ internal fun reconcileApproximateLocation(previous: LocationSnapshot?, incoming:
     return if (sameFix) previous else incoming
 }
 
-private fun LocationSnapshot.identityKey(): String = "$latitude,$longitude,$timeZoneId"
+internal fun dayModelNeedsRebuild(
+    previous: ZonedDateTime,
+    nextTransition: ZonedDateTime?,
+    now: ZonedDateTime,
+): Boolean = previous.zone != now.zone || previous.toLocalDate() != now.toLocalDate() ||
+    now.isBefore(previous) || nextTransition?.let { !now.isBefore(it) } == true
+
+internal data class ScheduleLocation(val latitude: Double, val longitude: Double, val zoneId: String) {
+    constructor(location: LocationSnapshot) : this(location.latitude, location.longitude, location.timeZoneId)
+}
+
+internal data class ForecastSelection(
+    val provider: ForecastProvider,
+    val position: ScheduleLocation,
+    val source: com.circadiano.core.model.LocationSource,
+) {
+    constructor(provider: ForecastProvider, location: LocationSnapshot) :
+        this(provider, ScheduleLocation(location), location.source)
+}
+
+internal data class AlarmScheduleInputs(
+    val reminders: List<RelativeReminder>,
+    val location: ScheduleLocation?,
+    val wakeEnabled: Boolean,
+    val wakeSound: String?,
+    val sleep: SleepAlarmInputs?,
+    val firstMeal: Instant?,
+    val firstMealOffset: Int?,
+    val eatingHours: Int?,
+)
+
+internal data class SleepAlarmInputs(
+    val mode: SleepScheduleMode,
+    val wakeOffset: Int?,
+    val fixedBedMinute: Int?,
+    val preferredHours: Double?,
+)
+
+/** Project only inputs that can affect enabled definitions in ReminderOccurrencePlanner. */
+internal fun alarmScheduleInputs(
+    preferences: AppPreferences,
+    signals: List<UserSignal>,
+    location: LocationSnapshot,
+): AlarmScheduleInputs {
+    val reminders = preferences.reminders.filter {
+        it.enabled && it.id != com.circadiano.app.alarm.ReminderScheduler.WAKE_ALARM_ID
+    }.sortedBy { it.id }
+    val wake = preferences.wakeAlarmEnabled
+    val anchors = reminders.map { it.anchor }
+    val windDown = ReminderAnchor.WIND_DOWN_START in anchors
+    val eatingEnd = ReminderAnchor.EATING_END in anchors
+    val eating = eatingEnd || ReminderAnchor.EATING_START in anchors
+    val fixedBedtime = preferences.sleepScheduleMode == SleepScheduleMode.FIXED_BEDTIME
+    return AlarmScheduleInputs(
+        reminders = reminders,
+        location = ScheduleLocation(location).takeIf { wake || reminders.isNotEmpty() },
+        wakeEnabled = wake,
+        wakeSound = preferences.wakeAlarmSoundUri.takeIf { wake },
+        sleep = SleepAlarmInputs(
+            mode = preferences.sleepScheduleMode,
+            wakeOffset = preferences.sleepWakeOffsetMinutes.takeUnless { fixedBedtime },
+            fixedBedMinute = preferences.fixedBedMinuteOfDay.takeIf { fixedBedtime },
+            preferredHours = preferences.preferredSleepHours.takeIf { windDown || fixedBedtime },
+        ).takeIf { wake || windDown },
+        firstMeal = if (eating) signals.lastOrNull { it.type == SignalType.FIRST_MEAL }?.recordedAt else null,
+        firstMealOffset = preferences.firstMealOffsetMinutesAfterSunrise.takeIf { eating },
+        eatingHours = if (eatingEnd) {
+            runCatching { FastingProtocol(preferences.fastingHours, preferences.eatingHours).eatingHours }
+                .getOrDefault(6)
+        } else null,
+    )
+}

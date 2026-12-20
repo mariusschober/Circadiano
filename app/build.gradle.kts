@@ -30,7 +30,6 @@ android {
     productFlavors {
         create("public") {
             dimension = "audience"
-            applicationIdSuffix = ".public"
             versionNameSuffix = "-public"
             buildConfigField("Boolean", "ALLOW_UNREVIEWED_PROTOCOL", "false")
         }
@@ -44,14 +43,22 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix = ".debug"
             if (providers.gradleProperty("isolatedQa").orNull == "true") {
-                applicationIdSuffix = ".qa"
+                applicationIdSuffix = ".public.qa"
                 versionNameSuffix = "-qa"
                 manifestPlaceholders["appLabel"] = "Circadiano QA"
             }
             isMinifyEnabled = false
         }
         release {
+            // Profile R8 output on a separate installation. Never sign production in Gradle.
+            if (providers.gradleProperty("optimizedQa").orNull == "true") {
+                applicationIdSuffix = ".public.qa"
+                versionNameSuffix = "-qa"
+                manifestPlaceholders["appLabel"] = "Circadiano QA"
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

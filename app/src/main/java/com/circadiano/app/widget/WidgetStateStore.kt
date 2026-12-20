@@ -2,6 +2,7 @@ package com.circadiano.app.widget
 
 import android.content.Context
 import android.util.Log
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,6 +11,8 @@ import com.circadiano.app.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -49,6 +52,19 @@ object WidgetStateStore {
             Log.w(TAG, "Could not read widget snapshot", error)
             null
         } ?: return emptySnapshot(context)
+        return decode(context, values)
+    }
+
+    // Glance can keep provideContent alive across updateAll calls. Observe replacements
+    // and purges instead of retaining the snapshot captured at session startup.
+    fun observe(context: Context) = context.widgetStore.data
+        .map { decode(context, it) }
+        .catch { error ->
+            if (error !is java.io.IOException) throw error
+            emit(emptySnapshot(context))
+        }
+
+    private fun decode(context: Context, values: Preferences): WidgetSnapshot {
         return WidgetSnapshot(
             nextTitle = values[nextTitle] ?: context.getString(R.string.widget_open_circadiano),
             uvCurrent = values[uvCurrent] ?: context.getString(R.string.value_unavailable),

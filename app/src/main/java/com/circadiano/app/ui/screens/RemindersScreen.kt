@@ -183,7 +183,13 @@ fun RemindersScreen(
                             IconButton(onClick = {
                                 onSave(reminder.copy(id = UUID.randomUUID().toString(), label = duplicateLabel))
                             }) { Icon(Icons.Outlined.ContentCopy, contentDescription = stringResource(R.string.reminder_duplicate)) }
-                            IconButton(onClick = { onDelete(reminder.id) }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.reminder_delete)) }
+                            IconButton(onClick = {
+                                if (editingId == reminder.id) {
+                                    adding = false
+                                    editingId = null
+                                }
+                                onDelete(reminder.id)
+                            }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.reminder_delete)) }
                         }
                     }
                 }
@@ -208,12 +214,12 @@ fun RemindersScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(stringResource(R.string.reminder_anchor), style = MaterialTheme.typography.labelMedium)
-                        reminderAnchors.chunked(3).forEach { row ->
+                        reminderAnchors.chunked(2).forEach { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 row.forEach { value ->
                                     FilterChip(selected = anchor == value, onClick = { anchor = value }, label = { Text(value.shortName()) }, modifier = Modifier.weight(1f))
                                 }
-                                repeat(3 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+                                repeat(2 - row.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                             }
                         }
                         if (anchor == ReminderAnchor.CUSTOM_TIME) {
@@ -246,7 +252,10 @@ fun RemindersScreen(
                         ReminderToggle(stringResource(R.string.reminder_vibration), stringResource(R.string.reminder_vibration_detail), vibrate) { vibrate = it }
                         Button(
                             onClick = {
-                                requestReminderPermissions(context, delivery, permissionLauncher)
+                                val enabled = editingId?.let { id ->
+                                    state.preferences.reminders.firstOrNull { it.id == id }?.enabled
+                                } ?: (editingId == null)
+                                if (enabled) requestReminderPermissions(context, delivery, permissionLauncher)
                                 onSave(
                                     RelativeReminder(
                                         id = editingId ?: UUID.randomUUID().toString(),
@@ -255,7 +264,7 @@ fun RemindersScreen(
                                         offsetMinutes = offset,
                                         customMinuteOfDay = customMinute.takeIf { anchor == ReminderAnchor.CUSTOM_TIME },
                                         deliveryType = delivery,
-                                        enabled = true,
+                                        enabled = enabled,
                                         sound = sound,
                                         vibrate = vibrate,
                                         soundUri = soundUri,
@@ -272,7 +281,18 @@ fun RemindersScreen(
                     }
                 }
             } else {
-                Button(onClick = { editingId = null; label = ""; soundUri = null; adding = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.reminder_add)) }
+                Button(onClick = {
+                    editingId = null
+                    label = ""
+                    anchor = ReminderAnchor.SUNRISE
+                    offset = 0
+                    customMinute = 8 * 60
+                    delivery = DeliveryType.NOTIFICATION
+                    sound = true
+                    vibrate = true
+                    soundUri = null
+                    adding = true
+                }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.reminder_add)) }
             }
             Text(stringResource(R.string.reminder_degraded_explanation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

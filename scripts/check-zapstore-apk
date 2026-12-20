@@ -8,7 +8,7 @@ bt="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0"
 fail() { echo "$*" >&2; exit 1; }
 [[ $previous =~ ^(0|[1-9][0-9]*)$ ]] || fail "Invalid previous version code"
 info=$("$bt/aapt" dump badging "$apk")
-grep -q "^package: name='com.circadiano.app.public' " <<<"$info" || fail "Wrong application ID"
+grep -q "^package: name='com.circadiano.app' " <<<"$info" || fail "Wrong application ID"
 grep -q "^application-debuggable" <<<"$info" && fail "Debuggable APK"
 grep -q "^native-code: .*'arm64-v8a'" <<<"$info" || fail "Missing arm64-v8a"
 grep -q "^package: .* split=" <<<"$info" && fail "Split APK"

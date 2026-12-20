@@ -13,7 +13,7 @@ Optional **Kruse timing protocol** (Settings) surfaces protocol recommendations 
 | KRUSE-001 | Eat within ~30 min of waking | Expert protocol | Opt-in pack | Protocol wording only |
 | KRUSE-002 | Protein-forward first meal 50–75 g | Expert protocol | Opt-in pack | Protocol wording only |
 | KRUSE-003 | Prefer afternoon outdoor training | Expert protocol | Opt-in pack | Protocol wording only |
-| KRUSE-004 | Cold face immersion ~10 min | Expert protocol | Opt-in pack | No clinical gates this build |
+| KRUSE-004 | Cold face immersion ~10 min | Expert protocol | Internal only | Excluded from the public pack. The duration could be misread as continuous submersion. See [facial immersion research](https://pubmed.ncbi.nlm.nih.gov/2086990/). |
 | KRUSE-005 | Restrict carbs later if meal delayed / short day | Expert protocol | Opt-in pack | Protocol wording only |
 | KRUSE-006 | Dawn outdoor session 1–3 min | Expert protocol | Opt-in pack | Pack-only; not core default |
 

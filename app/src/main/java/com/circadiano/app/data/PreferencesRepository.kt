@@ -188,8 +188,13 @@ class PreferencesRepository(private val context: Context) {
         value.accuracyMeters?.let { accuracy -> it[Keys.accuracy] = accuracy.toDouble() }
     }
 
-    suspend fun setReminders(values: List<RelativeReminder>) = context.dataStore.edit {
-        it[Keys.remindersJson] = ReminderCodec.encode(values)
+    suspend fun setReminders(values: List<RelativeReminder>) = updateReminders { values }
+
+    // Read inside the transaction so rapid edits cannot overwrite an unrelated pending change.
+    suspend fun updateReminders(transform: (List<RelativeReminder>) -> List<RelativeReminder>) = context.dataStore.edit {
+        val current = it[Keys.remindersJson]?.let(ReminderCodec::decode)?.reminders
+            ?: ReminderCodec.decodeLegacy(it[Keys.reminders]).reminders
+        it[Keys.remindersJson] = ReminderCodec.encode(transform(current))
         it.remove(Keys.reminders)
         // Preserve any previously unreadable payload for diagnostics until the owner purges data.
     }

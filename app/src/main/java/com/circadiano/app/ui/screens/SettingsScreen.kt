@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -76,6 +76,7 @@ private val SLEEP_CYCLES = listOf(1.5, 3.0, 4.5, 6.0, 7.5, 9.0)
 
 @Composable
 fun SettingsScreen(
+    scroll: ScrollState,
     state: CircadianoUiState,
     canShowInternalProtocol: Boolean,
     onBack: () -> Unit,
@@ -122,7 +123,7 @@ fun SettingsScreen(
 
     Scaffold(topBar = { ScreenHeader("Settings", onBack, "Your controls stay on this device") }) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 14.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).navigationBarsPadding().padding(horizontal = 14.dp),
         ) {
             SectionLabel("APPEARANCE")
             Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
@@ -191,10 +192,10 @@ fun SettingsScreen(
 
                     Text("Schedule sleep by", style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ScheduleChip("Sunrise wake", state.preferences.sleepScheduleMode == SleepScheduleMode.WAKE_AT_SUNRISE, Modifier.weight(1f)) {
+                        ScheduleChip("Sunrise", state.preferences.sleepScheduleMode == SleepScheduleMode.WAKE_AT_SUNRISE, Modifier.weight(1f)) {
                             saveSleep(mode = SleepScheduleMode.WAKE_AT_SUNRISE)
                         }
-                        ScheduleChip("Dawn wake", state.preferences.sleepScheduleMode == SleepScheduleMode.WAKE_AT_DAWN, Modifier.weight(1f)) {
+                        ScheduleChip("Dawn", state.preferences.sleepScheduleMode == SleepScheduleMode.WAKE_AT_DAWN, Modifier.weight(1f)) {
                             saveSleep(mode = SleepScheduleMode.WAKE_AT_DAWN)
                         }
                         ScheduleChip("Fixed bed", state.preferences.sleepScheduleMode == SleepScheduleMode.FIXED_BEDTIME, Modifier.weight(1f)) {
@@ -393,8 +394,15 @@ fun SettingsScreen(
                             Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.alarm_longer_snooze))
                         }
                     }
-                    OutlinedButton(onClick = onTestAlarm, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.alarm_test_in_seconds))
+                    val access = state.alarmStatus.capabilities
+                    val canTest = access.notificationsGranted && access.exactAlarmGranted
+                    OutlinedButton(
+                        onClick = {
+                            if (canTest) onTestAlarm() else requestAlarmPermissions(context, permissionLauncher)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (canTest) stringResource(R.string.alarm_test_in_seconds) else "Allow alerts for a test alarm")
                     }
 
                 }
@@ -409,7 +417,7 @@ fun SettingsScreen(
                         state.preferences.recommendedActionsEnabled,
                         onChecked = onRecommendations,
                     )
-                    ToggleRow(
+                    if (canShowInternalProtocol || state.protocolAvailable) ToggleRow(
                         title = stringResource(R.string.protocol_title),
                         detail = stringResource(
                             if (state.protocolAvailable) R.string.protocol_detail else R.string.protocol_source_disabled,
@@ -456,7 +464,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(
+                        if (canShowInternalProtocol || state.protocolAvailable) Text(
                             if (state.protocolAvailable) {
                                 stringResource(R.string.protocol_source_ready, state.protocolRules.size)
                             } else {
@@ -494,6 +502,7 @@ fun SettingsScreen(
                         "No account. Optional signals stay in private app storage for 30 days. Rounded coordinates are used only for weather, air quality and marine requests. A place-search phrase is sent to Open-Meteo only when you select Online and search.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    SourceLink("Privacy and data use", "https://github.com/mariusschober/Circadiano/blob/main/docs/privacy-policy.md")
                     SourceLink("Forecast data licence · CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/")
                     SourceLink("City data · GeoNames", "https://www.geonames.org/")
                     SourceLink("Circadiano · MIT source code", "https://github.com/mariusschober/Circadiano")

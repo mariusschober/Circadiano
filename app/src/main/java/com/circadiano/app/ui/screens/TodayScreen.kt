@@ -106,6 +106,7 @@ private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
+    scroll: androidx.compose.foundation.lazy.LazyListState,
     state: CircadianoUiState,
     onDayDetails: () -> Unit,
     onFasting: () -> Unit,
@@ -137,11 +138,6 @@ fun TodayScreen(
             onSignalSheetForcedConsumed()
         }
     }
-    LaunchedEffect(state.preferencesLoaded, state.preferences.lastMorningCheckInDate, state.now.toLocalDate(), forceOpenSignalSheet) {
-        if (state.preferencesLoaded && state.needsMorningCheckIn && !forceOpenSignalSheet && !showSignals) {
-            onOfferMorningCheckIn()
-        }
-    }
     LaunchedEffect(signalSavedNotice) {
         if (signalSavedNotice != null) {
             kotlinx.coroutines.delay(2_200)
@@ -150,12 +146,20 @@ fun TodayScreen(
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+            state = scroll,
+            modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item("hero") { SolarHero(state, sunrise, onLocation, onRefresh) }
+            item("hero") { SolarHero(state, sunrise, onLocation, onOpenSettings) }
             if (state.preferences.forecastProvider != ForecastProvider.OFFLINE) item("weather") { TodaySection { WeatherStrip(state, onRefresh) } }
             item("next") { TodaySection { NextActionCard(state, onDayDetails) } }
+            if (state.needsMorningCheckIn) item("check-in") {
+                TodaySection {
+                    OutlinedButton(onClick = onOfferMorningCheckIn, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Morning check-in")
+                    }
+                }
+            }
             item("rhythm") {
                 TodaySection {
                     Text(
@@ -268,7 +272,7 @@ private fun TodaySection(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocation: () -> Unit, onRefresh: () -> Unit) {
+private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocation: () -> Unit, onOpenSettings: () -> Unit) {
     val dark = MaterialTheme.colorScheme.background.red < 0.2f
     val heroText = if (dark) MoonText else Ink
     Box(
@@ -300,19 +304,19 @@ private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocatio
                     } else {
                         Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.04f),
+                                Color.White.copy(alpha = 0.26f),
                                 Color.Transparent,
-                                Color.White.copy(alpha = 0.12f),
+                                Color.White.copy(alpha = 0.65f),
                             ),
                         )
                     },
                 ),
         )
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.LocationOn, contentDescription = null, tint = heroText, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Column(Modifier.weight(1f).clickable(onClick = onLocation)) {
+                Column(Modifier.weight(1f).clickable(onClick = onLocation).heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
                     Text(
                         state.location.displayName,
                         color = heroText,
@@ -321,10 +325,13 @@ private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocatio
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        locationStatus(state),
+                        "${locationStatus(state)} · ${state.now.format(clockFormat)} local",
                         color = heroText.copy(alpha = 0.72f),
                         style = MaterialTheme.typography.labelSmall,
                     )
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Open settings", tint = heroText)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -344,20 +351,6 @@ private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocatio
                 style = MaterialTheme.typography.headlineLarge,
                 color = heroText,
             )
-            if (state.preferences.forecastProvider != ForecastProvider.OFFLINE) Row(
-                modifier = Modifier.clickable(onClick = onRefresh).padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.CloudQueue, contentDescription = null, tint = heroText, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    weatherHeaderLine(state),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = heroText.copy(alpha = 0.88f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             val next = state.nextMeaningfulTransition
             val isNight = state.phaseName == "Night" || state.phaseName == "Polar night"
             Text(
@@ -369,10 +362,6 @@ private fun SolarHero(state: CircadianoUiState, sunrise: ImageBitmap?, onLocatio
                 style = MaterialTheme.typography.bodySmall,
                 color = if (next?.first?.contains("UV") == true) MaterialTheme.colorScheme.tertiary else heroText.copy(alpha = 0.88f),
             )
-            state.weather?.airQualityIndex?.let { aqi ->
-                Spacer(Modifier.height(4.dp))
-                AqiChip(aqi = aqi, scale = state.weather.airQualityScale, heroText = heroText)
-            }
             Spacer(Modifier.height(8.dp))
             SolarRail(state)
             Spacer(Modifier.height(7.dp))
@@ -463,16 +452,29 @@ private fun WeatherStrip(state: CircadianoUiState, onRefresh: () -> Unit) {
                         weatherLine(state),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val met = state.preferences.forecastProvider == ForecastProvider.MET_NORWAY
-                    val weatherAge = Duration.between(state.weather.fetchedAt, Instant.now()).toMinutes().coerceAtLeast(0)
-                    val aqiAge = state.weather.airQualityFetchedAt?.let { Duration.between(it, Instant.now()).toMinutes().coerceAtLeast(0) }
-                    SourceLink(
-                        stringResource(R.string.weather_provider_age, state.weather.providerName, weatherAge) +
-                            (aqiAge?.let { stringResource(R.string.weather_aqi_age, it) } ?: ""),
-                        if (met) "https://www.met.no/en" else "https://open-meteo.com/",
+                    val weather = state.weather
+                    val age = weather.fetchedAt.atZone(state.now.zone).format(clockFormat)
+                    val source = if (weather.isStale) "Cached · ${weather.providerName}" else weather.providerName
+                    val aqi = weather.airQualityIndex?.let { index ->
+                        val time = weather.airQualityFetchedAt?.atZone(state.now.zone)?.format(clockFormat)
+                        "${weather.airQualityScale ?: "AQI"} $index · CAMS ENSEMBLE" + if (time != null && time != age) " · $time" else ""
+                    }
+                    val url = if (met) "https://www.met.no/en" else "https://open-meteo.com/"
+                    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Text(
+                        listOfNotNull("$source · $age", aqi).joinToString("\n"),
+                        modifier = Modifier.clickable(onClickLabel = "Open forecast source") {
+                            runCatching { uriHandler.openUri(url) }.onFailure {
+                                android.widget.Toast.makeText(context, url, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }.padding(vertical = 5.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             } else {
@@ -485,7 +487,7 @@ private fun WeatherStrip(state: CircadianoUiState, onRefresh: () -> Unit) {
             }
             IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
                 if (state.refreshing) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.weather_refresh), modifier = Modifier.size(20.dp))
+                else Icon(Icons.Outlined.Refresh, tint = MaterialTheme.colorScheme.primary, contentDescription = stringResource(R.string.weather_refresh), modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -666,7 +668,7 @@ private fun RhythmRow(label: String, windows: List<TimeWindow>, color: Color, no
                     )
                 }
             }
-            if (tag != null) Text(tag, style = MaterialTheme.typography.labelSmall, color = color, lineHeight = 13.sp)
+            if (tag != null) Text(tag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 13.sp)
         }
     }
 }
@@ -695,8 +697,8 @@ private fun NextActionCard(state: CircadianoUiState, onDayDetails: () -> Unit) {
     val countdownText = event?.let {
         val remaining = Duration.between(state.now, it.at).coerceAtLeast(Duration.ZERO)
         val mins = remaining.toMinutes()
-        if (mins >= 60) "${mins / 60}h ${mins % 60}m · ${it.label.lowercase()} ${it.kind}"
-        else "${mins} min · ${it.label.lowercase()} ${it.kind}"
+        if (mins >= 60) "${mins / 60}h ${mins % 60}m · ${it.label} ${it.kind}"
+        else "${mins} min · ${it.label} ${it.kind}"
     }
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -971,58 +973,10 @@ private fun weatherLine(state: CircadianoUiState): String {
         in 71..77 -> "Snow"
         in 80..82 -> "Showers"
         in 95..99 -> "Thunderstorms"
-        else -> "Forecast"
+        else -> weather.cloudPercent?.let { "$it% cloud cover" }.orEmpty()
     }
     val timing = cloudTiming(state)
-    return listOf(current, range, condition, timing).filter { it.isNotBlank() }.joinToString("  •  ")
-}
-
-@Composable
-private fun AqiChip(aqi: Int, scale: String?, heroText: Color) {
-    val color = aqiColor(aqi, scale)
-    Row(
-        Modifier
-            .background(color.copy(alpha = 0.92f), RoundedCornerShape(999.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).background(Color.White.copy(alpha = 0.9f), CircleShape))
-        Spacer(Modifier.width(5.dp))
-        Text("AQI $aqi", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-private fun aqiColor(aqi: Int, scale: String?): Color {
-    // European AQI 0–100+ bands; US AQI uses wider scale — treat US roughly by same thresholds when scale is US
-    val value = if (scale?.contains("US", ignoreCase = true) == true) aqi / 2 else aqi
-    return when {
-        value <= 20 -> Color(0xFF2E7D32)
-        value <= 40 -> Color(0xFF9E9D24)
-        value <= 60 -> Color(0xFFF9A825)
-        value <= 80 -> Color(0xFFEF6C00)
-        value <= 100 -> Color(0xFFC62828)
-        else -> Color(0xFF6A1B9A)
-    }
-}
-
-private fun weatherHeaderLine(state: CircadianoUiState): String {
-    val weather = state.weather ?: return if (state.weatherLoading) "Loading forecast…" else "Forecast unavailable"
-    val current = weather.currentTemperatureC?.let(DisplayUnits::temperatureWhole) ?: "—"
-    val range = if (weather.minimumTemperatureC != null && weather.maximumTemperatureC != null) {
-        "${DisplayUnits.temperatureWhole(weather.minimumTemperatureC!!)}/${DisplayUnits.temperatureWhole(weather.maximumTemperatureC!!)}"
-    } else ""
-    val condition = when (weather.weatherCode ?: -1) {
-        0 -> "Clear"
-        1, 2 -> "Partly cloudy"
-        3 -> "Cloudy"
-        45, 48 -> "Fog"
-        in 51..82 -> "Rain"
-        in 95..99 -> "Thunderstorms"
-        else -> "Forecast"
-    }
-    val timing = cloudTiming(state)
-    val freshness = "cached".takeIf { weather.isStale }.orEmpty()
-    return listOf(current, condition, range, timing, freshness).filter { it.isNotBlank() }.joinToString(" · ")
+    return listOf(current, range, condition, timing).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
 private fun cloudTiming(state: CircadianoUiState): String {
@@ -1034,6 +988,6 @@ private fun cloudTiming(state: CircadianoUiState): String {
     return when {
         afternoon > morning + 15 -> "brighter morning"
         morning > afternoon + 15 -> "brighter afternoon"
-        else -> "similar through day"
+        else -> ""
     }
 }

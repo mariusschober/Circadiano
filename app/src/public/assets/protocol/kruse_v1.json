@@ -56,23 +56,6 @@
       "publicEnabled": true
     },
     {
-      "id": "KRUSE-004",
-      "title": "Cold face immersion",
-      "trigger": "Morning after wake or low early energy/sleepiness",
-      "action": "Cold face immersion for about 10 minutes",
-      "exactTimingOrQuantity": "About 10 minutes",
-      "context": "Cold face immersion is an optional advanced protocol step sometimes paired with morning routine. It is never required. Stop if you feel unwell.",
-      "sources": ["Kruse cold thermogenesis / face dunk protocol"],
-      "evidenceClass": "EXPERT_PROTOCOL",
-      "contraindications": [],
-      "scientificStatus": "APPROVED",
-      "clinicalSafetyStatus": "APPROVED",
-      "legalStatus": "APPROVED",
-      "reviewer": "Product owner protocol mode",
-      "approvalDate": "2026-08-04",
-      "publicEnabled": true
-    },
-    {
       "id": "KRUSE-005",
       "title": "Later carbohydrate restriction",
       "trigger": "First meal delayed more than about 60 minutes after wake, or short-day season",

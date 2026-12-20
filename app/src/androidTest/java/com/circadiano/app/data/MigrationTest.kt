@@ -23,7 +23,7 @@ class MigrationTest {
             db.query("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('user_signals','forecast_cache')")
                 .use { cursor ->
                     cursor.moveToFirst()
-                    assert(cursor.getInt(0) == 2) { "expected both tables in schema v1" }
+                    check(cursor.getInt(0) == 2) { "expected both tables in schema v1" }
                 }
         }
     }
@@ -35,13 +35,13 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate(TEST_DB_V2, 2, true, *AppDatabase.MIGRATIONS.toTypedArray()).use { db ->
             db.query("SELECT type, textValue FROM user_signals WHERE id = 1").use { cursor ->
-                assert(cursor.moveToFirst())
-                assert(cursor.getString(0) == "MOOD")
-                assert(cursor.getString(1) == "kept")
+                check(cursor.moveToFirst())
+                check(cursor.getString(0) == "MOOD")
+                check(cursor.getString(1) == "kept")
             }
             db.query("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='alarm_occurrences'").use { cursor ->
                 cursor.moveToFirst()
-                assert(cursor.getInt(0) == 1)
+                check(cursor.getInt(0) == 1)
             }
         }
     }
@@ -64,11 +64,11 @@ class MigrationTest {
                 "SELECT occurrenceId, triggerAtEpochMillis, scheduledAtEpochMillis, receivedAtEpochMillis " +
                     "FROM alarm_occurrences WHERE occurrenceId = 'occurrence'",
             ).use { cursor ->
-                assert(cursor.moveToFirst())
-                assert(cursor.getString(0) == "occurrence")
-                assert(cursor.getLong(1) == 2000L)
-                assert(cursor.isNull(2))
-                assert(cursor.isNull(3))
+                check(cursor.moveToFirst())
+                check(cursor.getString(0) == "occurrence")
+                check(cursor.getLong(1) == 2000L)
+                check(cursor.isNull(2))
+                check(cursor.isNull(3))
             }
         }
     }

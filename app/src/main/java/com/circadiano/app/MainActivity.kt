@@ -9,6 +9,7 @@ import android.location.LocationManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeListener: LocationListener? = null
+    private var activeFix: CancellationSignal? = null
     private var activeTimeout: Runnable? = null
 
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
             CircadianoApp(
                 viewModel = viewModel,
                 requestApproximateLocation = ::requestApproximateLocation,
+                cancelLocationRequest = ::cancelLocationRequest,
             )
         }
     }
@@ -74,6 +77,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        cancelLocationRequest()
         viewModel.onVisibilityChanged(false)
         super.onStop()
     }
@@ -144,7 +148,16 @@ class MainActivity : ComponentActivity() {
                 complete(fallback)
                 return
             }
-            manager.getCurrentLocation(chosen, null, mainExecutor) { location -> complete(location) }
+            val signal = CancellationSignal()
+            activeFix = signal
+            runCatching {
+                manager.getCurrentLocation(chosen, signal, mainExecutor) { location ->
+                    if (activeFix === signal) complete(location)
+                }
+            }.onFailure {
+                complete(fallback)
+                return
+            }
             val timeout = Runnable { complete(fallback) }
             activeTimeout = timeout
             mainHandler.postDelayed(timeout, 12_000L)
@@ -156,7 +169,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) = complete(location)
+            override fun onLocationChanged(location: Location) {
+                if (activeListener === this) complete(location)
+            }
             override fun onProviderEnabled(provider: String) = Unit
             override fun onProviderDisabled(provider: String) = Unit
             @Deprecated("Deprecated in Java")
@@ -175,6 +190,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cancelLocationRequest() {
+        val signal = activeFix
+        activeFix = null
+        signal?.cancel()
         activeTimeout?.let(mainHandler::removeCallbacks)
         activeTimeout = null
         val listener = activeListener

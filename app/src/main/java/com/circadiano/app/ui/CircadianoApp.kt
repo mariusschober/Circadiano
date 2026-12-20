@@ -34,8 +34,14 @@ object Routes {
 }
 
 @Composable
-fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Unit) {
+fun CircadianoApp(
+    viewModel: AppViewModel,
+    requestApproximateLocation: () -> Unit,
+    cancelLocationRequest: () -> Unit,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val todayScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val settingsScroll = androidx.compose.foundation.rememberScrollState()
     var route by rememberSaveable { mutableStateOf(Routes.Today) }
     var backStack by rememberSaveable { mutableStateOf(listOf(Routes.Today)) }
     var forceSignalSheet by rememberSaveable { mutableStateOf(false) }
@@ -56,7 +62,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
         }
     }
 
-    LaunchedEffect(route, state.preferencesLoaded, state.location) {
+    LaunchedEffect(route, state.preferencesLoaded, state.location, state.preferences.forecastProvider) {
         if (route == Routes.Coast && state.preferencesLoaded) viewModel.refreshMarine()
     }
 
@@ -69,7 +75,11 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
             }
             "day" -> navigate(Routes.Day)
             "fasting" -> navigate(Routes.Fasting)
-            else -> route = Routes.Today
+            else -> {
+                backStack = listOf(Routes.Today)
+                route = Routes.Today
+                todayScroll.scrollToItem(0)
+            }
         }
         viewModel.clearRouteRequest()
     }
@@ -95,6 +105,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
         ) { currentRoute ->
             when (currentRoute) {
             Routes.Today -> TodayScreen(
+                scroll = todayScroll,
                 state = state,
                 onDayDetails = { navigate(Routes.Day) },
                 onFasting = { navigate(Routes.Fasting) },
@@ -113,6 +124,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
             )
 
             Routes.Settings -> SettingsScreen(
+                scroll = settingsScroll,
                 state = state,
                 canShowInternalProtocol = com.circadiano.app.BuildConfig.ALLOW_UNREVIEWED_PROTOCOL,
                 onBack = ::goBack,
@@ -129,7 +141,10 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 onTestAlarm = viewModel::testAlarm,
                 onAlarmCapabilitiesChanged = viewModel::reconcileAlarms,
                 onApplyRecommendedSleep = viewModel::applyRecommendedSleepSchedule,
-                onDelete = viewModel::deletePersonalData,
+                onDelete = {
+                    cancelLocationRequest()
+                    viewModel.deletePersonalData()
+                },
             )
 
             Routes.Fasting -> FastingScreen(
@@ -160,6 +175,7 @@ fun CircadianoApp(viewModel: AppViewModel, requestApproximateLocation: () -> Uni
                 onApproximate = requestApproximateLocation,
                 onSearch = viewModel::searchPlaces,
                 onChoose = {
+                    cancelLocationRequest()
                     viewModel.choosePlace(it)
                     goBack()
                 },
